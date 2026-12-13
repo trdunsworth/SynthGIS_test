@@ -1,2 +1,3 @@
 [console_scripts]
 synthgis = synthgis.cli:app
+synthgis-tui = synthgis.tui:main
