@@ -49,12 +49,18 @@ class SubAddressGenerator:
         floors = building.get("floors", 1)
 
         if num_units is None:
-            num_units = self._estimate_units(building_type, floors)
+            num_units = self._estimate_units(building_type, floors, building)
 
         subaddresses = []
 
         # Determine if multi-building site
         is_multi_building = building_type in ("apartment", "strip_mall", "campus")
+
+        # Mixed-use: the first suites are the ground-floor retail units.
+        retail_suites = 0
+        if building_type == "mixed_use":
+            comm = building.get("commercial_floors") if hasattr(building, "get") else None
+            retail_suites = max(1, int(comm or 1) * 2)
 
         for i in range(num_units):
             sub = self._generate_unit_subaddress(
@@ -62,13 +68,22 @@ class SubAddressGenerator:
                 floors=floors,
                 unit_index=i,
                 is_multi_building=is_multi_building,
+                retail_suites=retail_suites,
             )
             subaddresses.append(sub)
 
         return subaddresses
 
-    def _estimate_units(self, building_type: str, floors: int) -> int:
+    def _estimate_units(self, building_type: str, floors: int, building=None) -> int:
         """Estimate number of units based on building type and floors."""
+        if building_type == "mixed_use" and building is not None:
+            # Residential units above the retail base + retail suites at
+            # grade. demographic nominal counts use the residential part.
+            res_floors = building.get("residential_floors") if hasattr(building, "get") else None
+            comm_floors = building.get("commercial_floors") if hasattr(building, "get") else None
+            res_units = max(4, int(res_floors or 0) * 4) if res_floors else max(4, (floors - 1) * 4)
+            retail_suites = max(1, int(comm_floors or 1) * 2)
+            return res_units + retail_suites
         base_units = {
             "house": 1,
             "duplex": 2,
@@ -89,6 +104,46 @@ class SubAddressGenerator:
             "hospital": max(50, floors * 30),
             "library": max(5, floors * 10),
             "generic": max(1, floors),
+            # Feature types (synthgis.features)
+            "university_classroom": max(10, floors * 15),
+            "university_lab": max(5, floors * 8),
+            "university_dormitory": max(20, floors * 20),  # beds -> rooms
+            "dormitory": max(20, floors * 20),
+            "student_housing": max(20, floors * 20),
+            "university_admin": max(5, floors * 10),
+            "lecture_hall": 1,
+            "distribution_center": max(1, floors * 2),
+            "corporate_hq": max(10, floors * 10),
+            "office_tower": max(10, floors * 12),
+            "research_lab": max(5, floors * 8),
+            "conference_center": max(2, floors * 3),
+            "data_center": 1,
+            "flex_space": max(2, floors * 4),
+            "cleanroom": max(1, floors * 2),
+            "medical_office": max(5, floors * 10),
+            "hospital_parking_garage": 1,
+            "clinic": max(5, floors * 8),
+            "department_store": max(1, floors * 2),
+            "anchor_store": max(1, floors * 2),
+            "cinema": 1,
+            # County seat / civic center types (synthgis.features)
+            "courthouse": max(5, floors * 10),          # courtrooms/offices
+            "county_administration": max(5, floors * 10),
+            "sheriff_office": max(3, floors * 5),
+            "county_jail": 1,
+            "emergency_operations_center": 2,           # EOC / 911 center
+            "clerk_recorder": max(3, floors * 6),
+            "motor_vehicle_office": max(5, floors * 8),
+            "public_works_office": max(1, floors * 2),
+            "records_archive": 1,
+            "parking_garage": 1,
+            "health_department": max(3, floors * 6),
+            "social_services_office": max(3, floors * 6),
+            "city_hall": max(5, floors * 10),
+            "police_headquarters": max(3, floors * 6),
+            "municipal_court": max(3, floors * 6),
+            "fire_administration": max(2, floors * 4),
+            "community_center": max(3, floors * 6),
         }
         base = base_units.get(building_type, 1)
         return self.rng.integers(max(1, base - 2), base + 3)
@@ -99,6 +154,7 @@ class SubAddressGenerator:
         floors: int,
         unit_index: int,
         is_multi_building: bool,
+        retail_suites: int = 0,
     ) -> SubAddress:
         """Generate sub-address for a single unit."""
         sub = SubAddress()
@@ -107,12 +163,28 @@ class SubAddressGenerator:
         if is_multi_building and self.rng.random() < 0.7:
             sub.building = f"Bldg {self.rng.choice(['A', 'B', 'C', '1', '2', '3'])}"
 
+        # Mixed-use ground-floor retail suites sit on floor 1.
+        if building_type == "mixed_use" and unit_index < retail_suites:
+            sub.floor = "1"
+            sub.unit = f"Suite {self.rng.integers(100, 999)}"
+            sub.place_type = "U"
+            sub.placement = "ENT"
+            return sub
+        if building_type == "mixed_use" and floors > 1:
+            # Residential units live above the retail base.
+            sub.floor = str(self.rng.integers(2, floors + 1))
+            sub.unit = f"{sub.floor}{self.rng.integers(1, 10):02d}"
+            sub.place_type = "U"
+            sub.placement = self.rng.choice(["ENT", "STR", "CEN"], p=[0.6, 0.3, 0.1])
+            return sub
+
         # Floor
         if floors > 1 and self.rng.random() < 0.9:
             sub.floor = str(self.rng.integers(1, floors + 1))
 
         # Unit number
-        if building_type in ("apartment", "office", "storage", "hotel"):
+        if building_type in ("apartment", "office", "storage", "hotel", "university_dormitory",
+                             "dormitory", "student_housing", "office_tower", "corporate_hq"):
             # Apartment/office style: floor + unit number
             if sub.floor:
                 sub.unit = f"{sub.floor}{self.rng.integers(1, 10):02d}"
@@ -124,7 +196,11 @@ class SubAddressGenerator:
         elif building_type in ("warehouse", "factory", "light_industrial"):
             # Bay/Unit numbers
             sub.unit = f"Bay {self.rng.integers(1, 50)}"
-        elif building_type in ("school", "government", "hospital"):
+        elif building_type in ("school", "government", "hospital", "courthouse",
+                               "county_administration", "city_hall", "municipal_court",
+                               "clerk_recorder", "motor_vehicle_office",
+                               "health_department", "social_services_office",
+                               "sheriff_office", "police_headquarters"):
             # Room numbers
             sub.unit = f"Room {self.rng.integers(100, 999)}"
         else:

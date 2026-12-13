@@ -53,6 +53,7 @@ def test_seed_state_modules_covered():
         "address_points",
         "operational.stations", "operational.zones", "operational.run_cards",
         "routing", "terrain", "validation",
+        "features.generate", "demographics.calibrate",
     }
     assert set(SeedState.MODULES) == expected_modules
 

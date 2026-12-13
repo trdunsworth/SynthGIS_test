@@ -48,9 +48,15 @@ street_hierarchy:
     lanes: 2
     divided: false
   cul_de_sac:
-    max_length_m: 150
+    # Schema fields (see StreetHierarchyLevelConfig). NOTE: cul-de-sac
+    # placement inside blocks is currently simplified in the generator —
+    # treat these as intent markers; see REALISM_GUIDE.md.
+    target_length_km: 5
+    spacing_m: 50
     road_class: "LO"
     speed_mph: 15
+    lanes: 2
+    divided: false
 
 zoning:
   residential:
@@ -60,6 +66,10 @@ zoning:
     setback_m: 6
     building_coverage: 0.35
     floors: [1, 2]
+    # Optional: relative building-type weights (default = uniform mix).
+    # Single-family suburb: {house: 6, townhouse: 2, duplex: 1, apartment: 1}
+    # Dense apartment core: {apartment: 8, house: 1, duplex: 1, townhouse: 1}
+    # building_type_weights: {house: 6, townhouse: 2, duplex: 1, apartment: 1}
   commercial:
     proportion: 0.20
     min_parcel_sqm: 1000
@@ -88,7 +98,12 @@ hydrology:
   min_width_m: 10
   max_width_m: 50
 
-# Terrain & DEM (NEW)
+# Terrain & DEM, H3, 3D buildings and services are part of the TownSpec
+# schema. Wired today: terrain.dem_path/max_grade_pct (or `generate --dem`),
+# h3.enabled+zones_as_h3, buildings_3d.* (or `generate --3d`).
+# Reserved (parsed, not yet wired): terrain.derive_hydrology_from_dem,
+# terrain.slope_threshold_deg, h3.isochrones_as_h3, services.* (the
+# serve-* CLI flags remain authoritative).
 terrain:
   dem_path: null                    # Path to input DEM (GeoTIFF); null = flat terrain
   max_grade_pct: 8.0                # Maximum street grade (%); 0 = no constraint
@@ -140,6 +155,40 @@ services:
     enabled: false
     host: "0.0.0.0"
     port: 8001
+
+# Mixed-use buildings: retail/commercial ground floors with apartments
+# above, in the same building (commercial-zone parcels only).
+mixed_use:
+  enabled: false            # true = convert a share of commercial buildings
+  share: 0.3                # fraction of commercial buildings converted
+  commercial_floors: 1      # retail floors at the base
+  residential_floors: [2, 3, 4]  # apartment floors above (random choice)
+
+# Named features placed on whole street blocks (empty = none).
+# Types: university, industrial_park, corporate_campus, business_park,
+# research_park, hospital_campus, shopping_center, county_seat,
+# civic_center. Optional per feature:
+# name, count, area_sqm, building_count, floors, students (university),
+# employees (workplace features).
+# features:
+#   - type: university
+#     name: "Synthville University"
+#     area_sqm: 300000
+#     building_count: 18
+#     students: 12000
+#   - type: industrial_park
+#     area_sqm: 500000
+#   - type: corporate_campus
+#     employees: 5000
+features: []
+
+# Target population: when target is set (or --population-target is
+# passed), the extent is dry-run-scaled and buildings are calibrated so
+# the estimated population lands within tolerance of the target.
+population:
+  target: null              # e.g. 30000; null = no target
+  tolerance: 0.15           # accepted relative deviation
+  auto_scale_extent: true   # dry-run + scale the extent first
 
 output:
   geopackage: "output/synthetic_town.gpkg"

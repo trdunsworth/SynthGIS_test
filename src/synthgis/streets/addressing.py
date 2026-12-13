@@ -105,8 +105,12 @@ def assign_address_ranges(
 
     grouped = streets.groupby(available_cols, dropna=False)
 
-    for name, group in grouped:
-        _assign_ranges_to_group(group, addr_config, rng, spec)
+    range_cols = ["FromAddr_L", "ToAddr_L", "FromAddr_R", "ToAddr_R", "Parity_L", "Parity_R"]
+    for _name, group in grouped:
+        updated = _assign_ranges_to_group(group, addr_config, rng, spec)
+        # _assign_ranges_to_group works on a copy sorted by its own key;
+        # write the computed ranges back onto the original frame by index.
+        streets.loc[updated.index, range_cols] = updated[range_cols].to_numpy()
 
     return streets
 
@@ -116,62 +120,73 @@ def _assign_ranges_to_group(
     addr_config: AddressingConfig,
     rng: np.random.Generator,
     spec: TownSpec,
-) -> None:
-    """Assign address ranges to a single street name group."""
-    # Sort segments by geometry to establish logical order
-    # Use centroid x,y for rough sorting
+) -> gpd.GeoDataFrame:
+    """Assign address ranges to a single street name group.
+
+    Returns the (copied, range-annotated) group with its ORIGINAL index
+    preserved so the caller can write ranges back onto the full frame.
+    Ranges are assigned sequentially along the group's sort order;
+    left/right parities follow ``addr_config.parity``.
+    """
     group = group.copy()
     group["_centroid_x"] = group.geometry.centroid.x
     group["_centroid_y"] = group.geometry.centroid.y
 
-    # Sort by quadrant origin
+    # Sort by quadrant origin (mile_marker/sequential share this ordering;
+    # they differ only in numbering origin, handled by the sort key here)
     origin = addr_config.quadrant_origin
     if origin == "center":
-        # Sort by distance from extent center
         cx = (spec.extent.minx + spec.extent.maxx) / 2
         cy = (spec.extent.miny + spec.extent.maxy) / 2
-        group["_sort_key"] = np.sqrt((group._centroid_x - cx)**2 + (group._centroid_y - cy)**2)
+        group["_sort_key"] = np.sqrt((group._centroid_x - cx) ** 2 + (group._centroid_y - cy) ** 2)
     elif origin == "sw":
         group["_sort_key"] = group._centroid_x + group._centroid_y
     elif origin == "ne":
         group["_sort_key"] = -(group._centroid_x + group._centroid_y)
+    elif origin == "nw":
+        group["_sort_key"] = -group._centroid_x + group._centroid_y
+    elif origin == "se":
+        group["_sort_key"] = group._centroid_x - group._centroid_y
     else:
         group["_sort_key"] = group._centroid_x
 
-    group = group.sort_values("_sort_key").reset_index(drop=True)
+    # NOTE: keep the original index (no reset) so ranges write back correctly
+    group = group.sort_values("_sort_key")
 
-    # Assign ranges sequentially
+    # Parity scheme: (left_parity, right_parity, left_start, right_start)
+    parity = getattr(addr_config, "parity", "even_odd")
+    if parity == "all_even":
+        left_parity = right_parity = Parity.EVEN
+        current_left, current_right = 100, 102
+    elif parity == "all_odd":
+        left_parity = right_parity = Parity.ODD
+        current_left, current_right = 101, 103
+    else:  # even_odd (standard US)
+        left_parity, right_parity = Parity.EVEN, Parity.ODD
+        current_left, current_right = 100, 101
+
     base_interval = addr_config.base_interval
-    current_left = 100  # Start at 100 (typical)
-    current_right = 101  # Opposite parity
-
     for idx, row in group.iterrows():
+        # Assign every segment (even short split slivers): skipping them
+        # left placeholder 0-0 ranges with mismatched parity downstream.
         length = row.geometry.length
-        if length < 10:
-            continue
 
-        # Number of addresses on this segment
-        num_addresses = max(1, int(length / 20))  # ~1 address per 20m
-        addresses_per_side = num_addresses // 2
+        # ~1 address per 20 (CRS units) along the segment, split by side
+        num_addresses = max(2, int(length / 20))
+        addresses_per_side = max(1, num_addresses // 2)
 
-        # Left side (even)
-        from_left = current_left
-        to_left = current_left + (addresses_per_side - 1) * 2
-        group.loc[idx, "FromAddr_L"] = from_left
-        group.loc[idx, "ToAddr_L"] = to_left
-        group.loc[idx, "Parity_L"] = Parity.EVEN.value
-        current_left = to_left + base_interval
+        group.loc[idx, "FromAddr_L"] = current_left
+        group.loc[idx, "ToAddr_L"] = current_left + (addresses_per_side - 1) * 2
+        group.loc[idx, "Parity_L"] = left_parity.value
+        current_left = int(group.loc[idx, "ToAddr_L"]) + base_interval
 
-        # Right side (odd)
-        from_right = current_right
-        to_right = current_right + (addresses_per_side - 1) * 2
-        group.loc[idx, "FromAddr_R"] = from_right
-        group.loc[idx, "ToAddr_R"] = to_right
-        group.loc[idx, "Parity_R"] = Parity.ODD.value
-        current_right = to_right + base_interval
+        group.loc[idx, "FromAddr_R"] = current_right
+        group.loc[idx, "ToAddr_R"] = current_right + (addresses_per_side - 1) * 2
+        group.loc[idx, "Parity_R"] = right_parity.value
+        current_right = int(group.loc[idx, "ToAddr_R"]) + base_interval
 
-    # Clean up temp columns
     group.drop(columns=["_centroid_x", "_centroid_y", "_sort_key"], inplace=True, errors="ignore")
+    return group
 
 
 def interpolate_address_point(

@@ -106,8 +106,10 @@ class StreetNetworkGenerator:
         # N-S arterials
         for i in range(num_ns + 1):
             x = self.extent.minx + (i / max(1, num_ns)) * width
-            # Add organic perturbation
+            # Add organic perturbation (clamped inside the extent so the
+            # network never spills outside the provisioning boundary)
             x += rng.uniform(-spacing * 0.1, spacing * 0.1)
+            x = min(max(x, self.extent.minx), self.extent.maxx)
             line = LineString([(x, self.extent.miny), (x, self.extent.maxy)])
             lines.append(self._make_street_record(line, config, f"Arterial NS {i+1}", rng))
 
@@ -115,6 +117,7 @@ class StreetNetworkGenerator:
         for i in range(num_ew + 1):
             y = self.extent.miny + (i / max(1, num_ew)) * height
             y += rng.uniform(-spacing * 0.1, spacing * 0.1)
+            y = min(max(y, self.extent.miny), self.extent.maxy)
             line = LineString([(self.extent.minx, y), (self.extent.maxx, y)])
             lines.append(self._make_street_record(line, config, f"Arterial EW {i+1}", rng))
 
@@ -156,6 +159,8 @@ class StreetNetworkGenerator:
                 k=min(4, len(arterial_nodes) - 1),
                 p=0.3,
                 constraint=lambda u, v: True,  # Allow any connection
+                # Seed from our substream: unseeded PySGN broke determinism
+                random_state=int(rng.integers(0, 2**31 - 1)),
             )
         except Exception:
             # Fallback: simple grid collectors
@@ -274,8 +279,10 @@ class StreetNetworkGenerator:
         # Extract line geometries
         lines = [geom for geom in streets.geometry if not geom.is_empty]
 
-        # Polygonize
-        polygons = list(polygonize(lines))
+        # Node the lines first: polygonize() only finds rings in a fully
+        # noded network, and arterial lines cross without vertices at
+        # intersections (unary_union splits at every crossing).
+        polygons = list(polygonize(unary_union(lines))) if lines else []
 
         # Filter: keep only polygons within extent, reasonable size
         extent_box = box(self.extent.minx, self.extent.miny, self.extent.maxx, self.extent.maxy)
@@ -295,17 +302,15 @@ class StreetNetworkGenerator:
         streets: gpd.GeoDataFrame,
         blocks: gpd.GeoDataFrame,
     ) -> gpd.GeoDataFrame:
-        """Assign CLDXF-compliant address ranges to street segments."""
-        # This is a simplified version — full implementation in addressing.py
-        # For now, add placeholder fields
-        streets = streets.copy()
-        streets["FromAddr_L"] = 0
-        streets["ToAddr_L"] = 0
-        streets["FromAddr_R"] = 0
-        streets["ToAddr_R"] = 0
-        streets["Parity_L"] = "E"
-        streets["Parity_R"] = "O"
-        return streets
+        """Assign CLDXF-compliant address ranges to street segments.
+
+        Delegates to streets.addressing.assign_address_ranges (honors the
+        spec's addressing scheme/parity/base_interval). Previously this
+        wrote 0–0 placeholder ranges with fixed E/O parity.
+        """
+        from .addressing import assign_address_ranges
+
+        return assign_address_ranges(streets, blocks, self.spec, self.seed_state)
 
     def _make_street_record(
         self,
@@ -368,13 +373,18 @@ class StreetNetworkGenerator:
                 nodes_gdf,
                 k=min(3, len(nodes) - 1),
                 p=0.2,
+                random_state=int(rng.integers(0, 2**31 - 1)),
             )
 
-            # Add new edges as streets
+            # Add new edges as streets. PySGN returns integer node indices
+            # into nodes_gdf order, NOT coordinate tuples — map them back
+            # through `nodes` (previously LineString([u, v]) drew garbage
+            # segments near the origin from raw indices).
             new_lines = []
             for u, v in new_graph.edges():
-                if not graph.has_edge(u, v):  # Don't duplicate
-                    line = LineString([u, v])
+                u_pt, v_pt = nodes[int(u)], nodes[int(v)]
+                if not (graph.has_edge(u_pt, v_pt) or graph.has_edge(v_pt, u_pt)):
+                    line = LineString([u_pt, v_pt])
                     if self._far_from_existing(line, gdf, min_dist=30):
                         new_lines.append(self._make_street_record(line, config, f"Arterial Conn {len(new_lines)+1}", rng))
 
@@ -388,14 +398,21 @@ class StreetNetworkGenerator:
         return gdf
 
     def _far_from_existing(self, line: LineString, existing: gpd.GeoDataFrame, min_dist: float) -> bool:
-        """Check if line is far enough from existing streets."""
+        """Check if line adds anything beyond the existing streets.
+
+        A new connector's endpoints always TOUCH an existing street, so a
+        whole-line distance test rejects every genuine connection. Judge
+        duplicates by the line's midpoint instead: a duplicate of an
+        existing street has its midpoint on that street, a new diagonal
+        does not.
+        """
         if len(existing) == 0:
             return True
-        # Use STRtree for efficiency
+        midpoint = line.interpolate(0.5, normalized=True)
         tree = existing.sindex
         candidates = list(tree.query(line.buffer(min_dist)))
         for idx in candidates:
-            if line.distance(existing.geometry.iloc[idx]) < min_dist:
+            if midpoint.distance(existing.geometry.iloc[idx]) < min_dist:
                 return False
         return True
 

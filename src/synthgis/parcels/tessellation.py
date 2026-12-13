@@ -46,8 +46,9 @@ def blocks_from_streets(
         else:
             simple_lines.append(line)
 
-    # Polygonize
-    polygons = list(polygonize(simple_lines))
+    # Polygonize (node first: lines crossing without intersection vertices
+    # form no rings for polygonize() until unary_union splits them)
+    polygons = list(polygonize(unary_union(simple_lines))) if simple_lines else []
 
     # Filter and clean
     blocks = []

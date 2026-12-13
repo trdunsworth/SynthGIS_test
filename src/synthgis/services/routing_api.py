@@ -121,14 +121,19 @@ class RoutingService:
                 self.stations[layer] = gpd.GeoDataFrame(columns=["geometry"], crs=self.crs)
         
         # Build graph
-        # Create a minimal StreetNetwork object
+        # Create a minimal StreetNetwork object with a real primal graph
+        # (an empty MultiGraph here would produce a 0-node routing graph)
+        import momepy
+
         from ..streets.generator import StreetNetwork
+
+        primal_graph = momepy.gdf_to_nx(streets, approach="primal")
         self.street_network = StreetNetwork(
             arterials=gpd.GeoDataFrame(),
             collectors=gpd.GeoDataFrame(),
             locals=gpd.GeoDataFrame(),
             combined=streets,
-            graph=nx.MultiGraph(),
+            graph=primal_graph,
             blocks=gpd.GeoDataFrame(),
         )
         

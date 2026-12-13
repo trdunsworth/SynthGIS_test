@@ -49,7 +49,7 @@ def generate_address_points(
     all_points.extend(street_points)
 
     # 2. Enhance with building sub-addresses
-    building_points = _generate_from_buildings(buildings, streets, spec, rng)
+    building_points = _generate_from_buildings(buildings, streets, spec, rng, seed_state)
     all_points.extend(building_points)
 
     # 3. Deduplicate (same address + location)
@@ -60,8 +60,25 @@ def generate_address_points(
 
     gdf = gpd.GeoDataFrame(all_points, crs=streets.crs)
     gdf.geometry = gdf.geometry.apply(lambda g: make_valid(set_precision(g, 0.01)))
+    gdf = gdf.reset_index(drop=True)
 
-    return gdf.reset_index(drop=True)
+    # Drop points interpolated outside the town extent (offset points on
+    # boundary streets can spill past provisioning; SSAP must lie within)
+    from shapely.geometry import box as _box
+
+    extent_poly = _box(spec.extent.minx, spec.extent.miny,
+                       spec.extent.maxx, spec.extent.maxy)
+    gdf = gdf[gdf.geometry.within(extent_poly)].reset_index(drop=True)
+
+    # Reassign NGUIDs sequentially: intermediate records drew random ids
+    # from rng.integers(1_000_000), which collide by birthday paradox at
+    # town scale (~1.5k duplicates in a 39k-point layer). Deterministic
+    # sequential ids in final order guarantee uniqueness.
+    if "NGUID" in gdf.columns:
+        domain = spec.metadata.nguid_domain
+        gdf["NGUID"] = [make_nguid(domain, "ssap", i + 1) for i in range(len(gdf))]
+
+    return gdf
 
 
 def _generate_from_streets(
@@ -84,15 +101,21 @@ def _generate_from_buildings(
     streets: gpd.GeoDataFrame,
     spec: TownSpec,
     rng: np.random.Generator,
+    seed_state: SeedState | None = None,
 ) -> list[dict]:
     """Generate sub-address points for buildings."""
     if len(buildings) == 0:
         return []
 
-    sub_gen = SubAddressGenerator(spec, seed_state=None)  # Will create own RNG
-    # Use a substream for subaddresses
-    sub_rng = np.random.default_rng(rng.integers(2**32))
-    sub_gen.rng = sub_rng
+    # SubAddressGenerator derives its own deterministic substream RNG from
+    # seed_state; passing None crashed here ("'NoneType' has no attribute
+    # 'rng'") whenever buildings existed.
+    if seed_state is not None:
+        sub_gen = SubAddressGenerator(spec, seed_state=seed_state)
+    else:  # pragma: no cover - defensive fallback
+        sub_gen = object.__new__(SubAddressGenerator)
+        sub_gen.spec = spec
+        sub_gen.rng = np.random.default_rng(rng.integers(2**32))
 
     points = []
     street_tree = streets.sindex
@@ -153,9 +176,11 @@ def _find_nearest_street(
 ) -> int | None:
     """Find index of nearest street segment to building."""
     centroid = building_geom.centroid
-    candidates = list(tree.nearest(centroid))
-    if candidates:
-        return candidates[0]
+    candidates = tree.nearest(centroid)
+    if candidates is not None and len(candidates) > 0:
+        # STRtree.nearest returns ndarray(s); flatten to a scalar positional
+        # index (iloc with an array would yield a DataFrame, not a row).
+        return int(np.asarray(candidates).ravel()[0])
     return None
 
 

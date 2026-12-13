@@ -25,17 +25,23 @@ def clean_topology(
     snap_threshold: float = 0.5,
 ) -> gpd.GeoDataFrame:
     """
-    Clean street network topology using momepy round-trip.
+    Clean street network topology: node every intersection.
 
-    This is the gold standard for topology cleaning:
-    1. Convert to primal graph (intersections = nodes)
-    2. Convert back to GeoDataFrame (segments = edges)
-    3. Result: all intersections split, no overlapping segments
+    Splits each street at every crossing (T- and X-junctions alike) so
+    segments share endpoints — the precondition for polygonize-based
+    block extraction and a connected routing graph. (A momepy
+    round-trip was used historically, but momepy >= 1.0's primal graph
+    only nodes at coincident endpoints, leaving mid-line crossings
+    unsplit and the routing graph fragmented.)
+
+    Splitting duplicates each source street's attributes across its
+    segments; NGUIDs are therefore reassigned sequentially (same
+    domain/layer prefix) so every segment has a unique id.
 
     Args:
         streets: Input street GeoDataFrame (LineString geometries)
         precision: Coordinate precision grid size
-        snap_threshold: Distance threshold for snapping endpoints
+        snap_threshold: (reserved; currently unused)
 
     Returns:
         Cleaned GeoDataFrame with same columns + topology enforced
@@ -50,32 +56,28 @@ def clean_topology(
     # Remove empty geometries
     streets = streets[~streets.geometry.is_empty].reset_index(drop=True)
 
-    # Momepy round-trip: gdf -> graph -> gdf
-    # This splits at all intersections automatically
-    try:
-        graph = momepy.gdf_to_nx(streets, approach="primal", multigraph=True)
-        cleaned = momepy.nx_to_gdf(graph, lines=True, points=False, spatial_weights=False)
-    except Exception as e:
-        # Fallback: manual split at intersections
-        cleaned = _manual_split_at_intersections(streets, precision)
+    # Node the network at all intersections (preserves attributes)
+    cleaned = split_at_intersections(streets, precision)
 
-    # Preserve original attributes where possible
-    # momepy preserves edge attributes, but we may need to rejoin
-    if "NGUID" in streets.columns and "NGUID" not in cleaned.columns:
-        # Assign new NGUIDs if lost
-        from ..seeding import make_nguid
-        # This would need domain - simplified for now
-        pass
-
-    # Ensure geometry column is active
-    if "geometry" in cleaned.columns:
+    if "geometry" in cleaned.columns and cleaned.geometry.name != "geometry":
         cleaned = cleaned.set_geometry("geometry")
 
-    # Ensure precision
+    # Ensure precision + validity
     cleaned.geometry = cleaned.geometry.apply(lambda g: set_precision(g, precision))
-
-    # Validate
     cleaned = cleaned[cleaned.geometry.is_valid].reset_index(drop=True)
+
+    # Splitting duplicated source NGUIDs across segments — reassign
+    # sequential ids (same domain/prefix) when duplicates exist.
+    if "NGUID" in cleaned.columns and cleaned["NGUID"].duplicated().any():
+        from ..seeding import make_nguid
+
+        sample = next((v for v in cleaned["NGUID"] if isinstance(v, str) and ":" in v), None)
+        if sample:
+            head, _, tail = sample.rpartition(":")
+            domain = head.split("gid:", 1)[-1]
+            layer = tail.rsplit("-", 1)[0]
+            cleaned["NGUID"] = [make_nguid(domain, layer, i + 1)
+                                for i in range(len(cleaned))]
 
     return cleaned
 
@@ -92,24 +94,23 @@ def split_at_intersections(
     if len(streets) <= 1:
         return streets
 
-    streets = streets.copy()
+    streets = streets.copy().reset_index(drop=True)
     streets.geometry = streets.geometry.apply(lambda g: set_precision(g, precision))
 
     # Build STRtree for intersection queries
     tree = streets.sindex
 
-    # Collect all intersection points
+    # Collect all intersection points (positional indices throughout:
+    # sindex.query returns positional ints, matched via iloc)
     intersections = set()
-    for idx, row in streets.iterrows():
-        geom = row.geometry
+    for idx, geom in enumerate(streets.geometry):
         if geom.is_empty:
             continue
-        # Find candidates
         candidates = list(tree.query(geom))
         for cand_idx in candidates:
-            if cand_idx <= idx:
+            if int(cand_idx) <= idx:
                 continue
-            other = streets.geometry.iloc[cand_idx]
+            other = streets.geometry.iloc[int(cand_idx)]
             if geom.intersects(other):
                 inter = geom.intersection(other)
                 if inter.geom_type == "Point":

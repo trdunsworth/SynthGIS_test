@@ -45,6 +45,9 @@ def build_routing_graph(
     # Add edges with travel-time attributes
     for u, v, key, data in graph.edges(keys=True, data=True):
         length = data.get("length", 0)  # meters
+        if not length and data.get("geometry") is not None:
+            # momepy primal graphs carry geometry but no precomputed length
+            length = data["geometry"].length
         if length <= 0:
             continue
 
@@ -152,11 +155,16 @@ def shortest_path(
     origin: Point,
     destination: Point,
     weight: str = "travel_time",
+    max_snap_distance: float | None = None,
 ) -> tuple[list[tuple[float, float]], float] | None:
     """
     Find shortest path between two points.
 
-    Returns (path_coords, total_cost) or None if no path.
+    Returns (path_coords, total_cost) or None if no path — including when
+    either point is implausibly far from the network (snapping a point a
+    million units away to the nearest node would fabricate a route).
+    ``max_snap_distance`` is in CRS units; when None it defaults to 5% of
+    the graph's bounding-box diagonal.
     """
     # Find nearest graph nodes
     origin_node = _nearest_node(graph, origin)
@@ -164,6 +172,15 @@ def shortest_path(
 
     if origin_node is None or dest_node is None:
         return None
+
+    if max_snap_distance is None:
+        xs = [n[0] for n in graph.nodes()]
+        ys = [n[1] for n in graph.nodes()]
+        diag = float(np.hypot(max(xs) - min(xs), max(ys) - min(ys))) if xs else 0.0
+        max_snap_distance = diag * 0.05
+    for pt, node in ((origin, origin_node), (destination, dest_node)):
+        if float(np.hypot(pt.x - node[0], pt.y - node[1])) > max_snap_distance:
+            return None
 
     try:
         path = nx.shortest_path(graph, origin_node, dest_node, weight=weight)
@@ -224,14 +241,24 @@ def export_pgrouting_sql(
 
     Creates tables: vertices, edges with pgRouting schema.
     """
+    # Stamp geometries with the town's projected CRS (was hardcoded 3857)
+    srid = 3857
+    projected = getattr(spec.crs, "projected", "") or ""
+    if projected.upper().startswith("EPSG:"):
+        try:
+            srid = int(projected.split(":", 1)[1])
+        except ValueError:
+            srid = 3857
+
     lines = []
     lines.append("-- pgRouting export for SynthGIS")
     lines.append(f"-- Generated: {spec.metadata.generation_date if hasattr(spec.metadata, 'generation_date') else '2026-01-01'}")
+    lines.append(f"-- CRS: {projected} (SRID {srid})")
     lines.append("")
     lines.append("-- Vertices table")
     lines.append("CREATE TABLE routing_vertices (")
     lines.append("    id BIGSERIAL PRIMARY KEY,")
-    lines.append("    geom GEOMETRY(Point, 3857),")
+    lines.append(f"    geom GEOMETRY(Point, {srid}),")
     lines.append("    x DOUBLE PRECISION,")
     lines.append("    y DOUBLE PRECISION")
     lines.append(");")
@@ -248,7 +275,7 @@ def export_pgrouting_sql(
     lines.append("    road_class VARCHAR(10),")
     lines.append("    lanes INTEGER,")
     lines.append("    one_way VARCHAR(2),")
-    lines.append("    geom GEOMETRY(LineString, 3857)")
+    lines.append(f"    geom GEOMETRY(LineString, {srid})")
     lines.append(");")
     lines.append("")
 
@@ -258,7 +285,7 @@ def export_pgrouting_sql(
     # Insert vertices
     for node, nid in node_to_id.items():
         x, y = node
-        lines.append(f"INSERT INTO routing_vertices (id, geom, x, y) VALUES ({nid}, ST_SetSRID(ST_MakePoint({x}, {y}), 3857), {x}, {y});")
+        lines.append(f"INSERT INTO routing_vertices (id, geom, x, y) VALUES ({nid}, ST_SetSRID(ST_MakePoint({x}, {y}), {srid}), {x}, {y});")
 
     lines.append("")
 
@@ -280,7 +307,7 @@ def export_pgrouting_sql(
 
         lines.append(
             f"INSERT INTO routing_edges (id, source, target, cost, reverse_cost, length, speed_mph, road_class, lanes, one_way, geom) "
-            f"VALUES ({edge_id}, {source_id}, {target_id}, {cost}, {rev_cost}, {length}, {speed}, '{road_class}', {lanes}, '{one_way}', ST_SetSRID({coords}, 3857));"
+            f"VALUES ({edge_id}, {source_id}, {target_id}, {cost}, {rev_cost}, {length}, {speed}, '{road_class}', {lanes}, '{one_way}', ST_SetSRID({coords}, {srid}));"
         )
         edge_id += 1
 

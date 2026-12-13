@@ -58,19 +58,30 @@ class Building3D:
 
 
 def create_building_3d_config(spec: TownSpec, zone_type: str) -> Building3DConfig:
-    """Create 3D config from town spec and zone."""
-    zone_config = getattr(spec.zoning, zone_type, spec.zoning.residential)
+    """Create 3D config from town spec and zone.
+
+    Honors the ``buildings_3d:`` block of TownSpec when present
+    (floor height, roof pitch, eaves, interior slabs, per-zone roofs).
+    """
+    b3d = getattr(spec, "buildings_3d", None)
+    roof_map = getattr(b3d, "roof_type_by_zone", None) or {}
     return Building3DConfig(
-        floor_height_m=3.0,
+        floor_height_m=float(getattr(b3d, "floor_height_m", 3.0)),
         ground_elevation_m=0.0,  # Will be overridden by parcel elevation
-        roof_type=_roof_type_for_zone(zone_type),
-        roof_pitch_deg=30.0,
-        eaves_overhang_m=0.5,
+        roof_type=_roof_type_for_zone(zone_type, roof_map),
+        roof_pitch_deg=float(getattr(b3d, "roof_pitch_deg", 30.0)),
+        eaves_overhang_m=float(getattr(b3d, "eaves_overhang_m", 0.5)),
+        include_interior=bool(getattr(b3d, "include_interior", False)),
     )
 
 
-def _roof_type_for_zone(zone_type: str) -> RoofType:
-    """Default roof type by zone."""
+def _roof_type_for_zone(zone_type: str, roof_map: dict | None = None) -> RoofType:
+    """Roof type by zone (spec ``buildings_3d.roof_type_by_zone`` wins)."""
+    if roof_map and zone_type in roof_map:
+        try:
+            return RoofType(str(roof_map[zone_type]).lower())
+        except ValueError:
+            pass
     mapping = {
         "residential": RoofType.GABLED,
         "commercial": RoofType.FLAT,
@@ -344,11 +355,19 @@ def generate_buildings_3d(
         
         # Add some randomness
         config.floor_height_m += rng.uniform(-0.2, 0.2)
+        # Mixed-use: taller retail ground floor(s) than residential above
+        # (extrusion uses one average floor height, preserving total height).
+        if str(bldg.get("building_type", "")).lower() == "mixed_use" or bool(bldg.get("mixed_use")):
+            comm = int(bldg.get("commercial_floors") or 1)
+            res = int(bldg.get("residential_floors") or 0)
+            if comm > 0 and res > 0:
+                config.floor_height_m = (comm * 4.5 + res * config.floor_height_m) / (comm + res)
         config.ground_elevation_m = bldg.get("ground_elevation", 0.0)
         
-        # Random roof type variation
+        # Random roof type variation (index-based: rng.choice over enum
+        # members returns numpy str_ scalars without .value)
         if rng.random() < 0.1:
-            config.roof_type = rng.choice(list(RoofType))
+            config.roof_type = RoofType(list(RoofType)[int(rng.integers(len(RoofType)))].value)
 
         bldg_3d = extrude_building(footprint, floors, config)
 
@@ -362,7 +381,7 @@ def generate_buildings_3d(
             "wall_area_m2": bldg_3d.wall_area_m2,
             "floor_area_m2": bldg_3d.floor_area_m2,
             "centroid_z": bldg_3d.centroid_3d.z,
-            "roof_type": config.roof_type.value,
+            "roof_type": config.roof_type.value if hasattr(config.roof_type, "value") else str(config.roof_type),
             "floor_height_m": config.floor_height_m,
             "ground_elevation_m": config.ground_elevation_m,
         })

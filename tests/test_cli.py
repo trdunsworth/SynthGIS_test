@@ -129,8 +129,9 @@ def test_nena_report_missing_schema(runner: CliRunner, tmp_path: Path):
         app,
         ["nena-report", "--schema", str(tmp_path / "nonexistent.yaml"), "--output", str(tmp_path / "out.xlsx")],
     )
-    assert result.exit_code == 0
-    assert "not yet implemented" in result.output
+    # Real implementation now: missing schema is a usage error, not a stub
+    assert result.exit_code != 0
+    assert "not found" in result.output
 
 
 def test_validate_missing_file(runner: CliRunner, tmp_path: Path):

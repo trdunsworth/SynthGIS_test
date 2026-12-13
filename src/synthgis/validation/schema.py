@@ -188,9 +188,14 @@ class SchemaValidator:
 
         schema = NENA_SCHEMA[layer_name]
 
-        # Check required fields
+        # Check required fields. The NENA schema names the geometry
+        # column "geom" (PostGIS), but GeoDataFrame layers carry it as
+        # the active geometry column ("geometry") — treat as present.
+        available = set(gdf.columns)
+        if gdf.geometry.name in gdf.columns:
+            available.add("geom")
         for req_field in schema["required"]:
-            if req_field not in gdf.columns:
+            if req_field not in available:
                 issues.append(SchemaIssue(
                     layer=layer_name,
                     field=req_field,
@@ -200,6 +205,9 @@ class SchemaValidator:
                     description=f"Required field '{req_field}' not in layer columns",
                 ))
                 continue
+
+            if req_field == "geom" and "geom" not in gdf.columns:
+                continue  # satisfied via the active geometry column
 
             # Check for nulls
             null_count = gdf[req_field].isna().sum()

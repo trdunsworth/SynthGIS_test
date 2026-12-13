@@ -51,6 +51,8 @@ class SeedState:
         "routing",
         "terrain",
         "validation",
+        "features.generate",
+        "demographics.calibrate",
     )
 
     @classmethod

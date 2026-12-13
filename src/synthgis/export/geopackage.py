@@ -55,15 +55,27 @@ NENA_LAYER_ORDER = [
     "FireRunCard",
     "PoliceRunCard",
     "EmsRunCard",
+    # SynthGIS authoring layers (support buildings-3d command, DEM/ESDA workflows)
+    "Parcel",
+    "BuildingFootprint",
+    "Building3D",
+    # H3 index layers (when h3.zones_as_h3 enabled)
+    "FireZoneH3Polygon",
+    "PoliceZoneH3Polygon",
+    "EmsZoneH3Polygon",
 ]
 
 
 class GeoPackageExporter:
     """Exports SynthGIS layers to GeoPackage."""
 
-    def __init__(self, spec: TownSpec, seed_state: SeedState):
+    def __init__(self, spec: TownSpec, seed_state: SeedState,
+                 metadata_extra: dict[str, Any] | None = None):
         self.spec = spec
         self.seed_state = seed_state
+        # Extra key/value facts merged into the metadata layer (e.g.
+        # demographics estimates computed during generation).
+        self.metadata_extra = dict(metadata_extra or {})
 
     def export(self, layers: dict[str, gpd.GeoDataFrame], output_path: str | Path) -> Path:
         """
@@ -78,6 +90,11 @@ class GeoPackageExporter:
         """
         output_path = Path(output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
+        # Start from a clean file: pyogrio's overwrite only drops the
+        # first layer, so re-running generate into an existing .gpkg
+        # would APPEND to every other layer (doubling feature counts).
+        if output_path.exists():
+            output_path.unlink()
 
         # Prepare metadata
         metadata = self._build_metadata(layers)
@@ -139,6 +156,7 @@ class GeoPackageExporter:
             "license": self.spec.metadata.license,
             "feature_counts": feature_counts,
             "layer_count": len(layers),
+            **self.metadata_extra,
         }
 
     def _write_metadata_table(self, gpkg_path: Path, metadata: dict[str, Any]) -> None:
@@ -163,7 +181,8 @@ def export_geopackage(
     spec: TownSpec,
     seed_state: SeedState,
     output_path: str | Path,
+    metadata_extra: dict[str, Any] | None = None,
 ) -> Path:
     """Convenience function to export to GeoPackage."""
-    exporter = GeoPackageExporter(spec, seed_state)
+    exporter = GeoPackageExporter(spec, seed_state, metadata_extra=metadata_extra)
     return exporter.export(layers, output_path)

@@ -34,7 +34,11 @@ class BuildingFootprintGenerator:
             buildings.extend(parcel_buildings)
 
         if not buildings:
-            return gpd.GeoDataFrame(columns=["geometry", "building_id", "parcel_id", "zone_type"], crs=parcels.crs)
+            return gpd.GeoDataFrame(
+                columns=["geometry", "building_id", "parcel_id", "zone_type", "floors",
+                         "building_type", "mixed_use", "residential_floors",
+                         "commercial_floors", "feature_type", "feature_name", "SiteName"],
+                crs=parcels.crs)
 
         gdf = gpd.GeoDataFrame(buildings, crs=parcels.crs)
         gdf["building_area"] = gdf.geometry.area
@@ -47,6 +51,10 @@ class BuildingFootprintGenerator:
         geom = parcel.geometry
         if geom.is_empty or geom.area < 50:
             return []
+        # Feature sites (university/campus/park parcels) get their own
+        # buildings from synthgis.features — never per-parcel footprints.
+        if parcel.get("feature_type") or parcel.get("feature_name"):
+            return []
 
         zone_type = parcel.get("zone_type", "residential")
         zone_config = self._get_zone_config(zone_type)
@@ -57,15 +65,38 @@ class BuildingFootprintGenerator:
         buildings = []
         for i in range(num_buildings):
             footprint = self._generate_single_footprint(geom, zone_config, i)
-            if footprint is not None:
-                buildings.append({
-                    "geometry": footprint,
-                    "building_id": len(buildings),
-                    "parcel_id": parcel.get("parcel_id", -1),
-                    "zone_type": zone_type,
-                    "floors": self.rng.choice(zone_config.floors),
-                    "building_type": self._determine_building_type(zone_type),
-                })
+            if footprint is None:
+                continue
+            floors = int(self.rng.choice(zone_config.floors))
+            building_type = self._determine_building_type(zone_type, zone_config)
+            mixed = False
+            residential_floors = floors if zone_type == "residential" else 0
+            commercial_floors = floors if zone_type == "commercial" else 0
+
+            # Mixed-use conversion: commercial base + residential above.
+            mu = getattr(self.spec, "mixed_use", None)
+            if (zone_type == "commercial" and mu is not None and mu.enabled
+                    and self.rng.random() < mu.share):
+                mixed = True
+                building_type = "mixed_use"
+                commercial_floors = int(mu.commercial_floors)
+                residential_floors = int(self.rng.choice(mu.residential_floors))
+                floors = commercial_floors + residential_floors
+
+            buildings.append({
+                "geometry": footprint,
+                "building_id": len(buildings),
+                "parcel_id": parcel.get("parcel_id", -1),
+                "zone_type": zone_type,
+                "floors": floors,
+                "building_type": building_type,
+                "mixed_use": mixed,
+                "residential_floors": residential_floors,
+                "commercial_floors": commercial_floors,
+                "feature_type": None,
+                "feature_name": None,
+                "SiteName": None,
+            })
 
         return buildings
 
@@ -102,15 +133,31 @@ class BuildingFootprintGenerator:
 
         return self.rng.integers(1, max(2, max_buildings + 1))
 
-    def _determine_building_type(self, zone_type: str) -> str:
-        """Determine building type based on zone."""
-        types = {
-            "residential": ["house", "duplex", "apartment", "townhouse"],
-            "commercial": ["retail", "office", "restaurant", "strip_mall"],
-            "industrial": ["warehouse", "factory", "storage", "light_industrial"],
-            "civic": ["school", "government", "fire_station", "police_station", "hospital", "library"],
-        }
-        return self.rng.choice(types.get(zone_type, ["generic"]))
+    # Default (uniform) building-type pools per zone when no
+    # building_type_weights are configured.
+    DEFAULT_BUILDING_TYPES = {
+        "residential": ["house", "duplex", "apartment", "townhouse"],
+        "commercial": ["retail", "office", "restaurant", "strip_mall"],
+        "industrial": ["warehouse", "factory", "storage", "light_industrial"],
+        "civic": ["school", "government", "fire_station", "police_station", "hospital", "library"],
+    }
+
+    def _determine_building_type(self, zone_type: str, zone_config=None) -> str:
+        """Determine building type based on zone.
+
+        Honors ``zoning.<zone>.building_type_weights`` when configured
+        (e.g. ``residential: {house: 6, townhouse: 2, duplex: 1,
+        apartment: 1}`` for a single-family suburb, or
+        ``{apartment: 8, house: 1, ...}`` for a dense urban core);
+        otherwise draws uniformly from the zone's default pool.
+        """
+        weights = getattr(zone_config, "building_type_weights", None) if zone_config is not None else None
+        if weights:
+            types = [t for t, w in weights.items() if w > 0]
+            probs = np.array([weights[t] for t in types], dtype=float)
+            probs = probs / probs.sum()
+            return str(self.rng.choice(types, p=probs))
+        return str(self.rng.choice(self.DEFAULT_BUILDING_TYPES.get(zone_type, ["generic"])))
 
     def _generate_single_footprint(
         self,

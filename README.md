@@ -1,417 +1,262 @@
 # SynthGIS — Synthetic City GIS for NG9-1-1
 
-> **Deterministic, NENA-STA-006.3-compliant synthetic city generation for NG9-1-1 testing, training, and SynthCCD incident simulation.**
+> **Deterministic, NENA-STA-006.3-oriented synthetic city generation for NG9-1-1 testing, training, and SynthCCD incident simulation.**
 
 ## Overview
 
-SynthGIS generates a complete, fictional city as a **GeoPackage** (`.gpkg`) or **PostGIS** database containing all NENA NG9-1-1 GIS Data Model layers. The generation is **seed-locked** — identical seed produces identical output — making it ideal for reproducible testing, CI/CD pipelines, and offline distribution.
+SynthGIS generates a complete, fictional city as a **GeoPackage** (`.gpkg`) or **PostGIS** database containing NENA NG9-1-1 GIS Data Model layers. Generation is **seed-locked** — identical seed + spec produces identical output — making it ideal for reproducible testing, CI/CD pipelines, and offline distribution.
 
 **Key Features:**
-- ✅ NENA-STA-006.3-2026 compliant (all Required, Strongly Recommended, Recommended layers)
-- ✅ CLDXF-US (NENA-STA-004.2-2024) address format
-- ✅ Seed-locked deterministic generation (NumPy PCG64)
-- ✅ Single-file GeoPackage output (offline, portable, QGIS-native)
-- ✅ PostGIS authoring/validation pipeline with automated QC
-- ✅ Routing graph with travel-time weights (NetworkX/pgRouting)
-- ✅ Operational layers for CAD/Dispatch (stations, zones, run cards)
-- ✅ Extensible Python architecture (shapely, geopandas, networkx, momepy, PySGN)
+- ✅ NENA-STA-006.3-oriented layers (Required, Strongly Recommended, Recommended, plus operational extensions)
+- ✅ CLDXF-US (NENA-STA-004.2-2024) address structure and NENA NGUIDs
+- ✅ Seed-locked deterministic generation (NumPy PCG64, per-module substreams)
+- ✅ Single-file GeoPackage output (offline, portable, QGIS-native) + `metadata` layer (seed, spec facts, counts)
+- ✅ PostGIS authoring/validation pipeline with automated NENA QC checks
+- ✅ Routing graph with travel-time weights (NetworkX); FastAPI routing + LoST (RFC 5222) services
+- ✅ Operational layers for CAD/dispatch (stations, Voronoi response zones, run cards, schools)
+- ✅ Interactive terminal UI (`tui.py`) wrapping every CLI command in menus
+- ✅ Extensible Python architecture (shapely, geopandas, networkx, momepy, PySGN, rasterio, H3, ESDA)
+
+> **📚 New here?** Start with the **[User Guide](USERS_GUIDE.md)** (installation → first town → CLI/TUI/services → troubleshooting). To make towns look believable, read the **[Realism Guide](REALISM_GUIDE.md)**.
 
 ---
 
-## 📖 Tutorial: Getting Started
+## 🚀 Quickstart
 
-This tutorial walks you through generating your first synthetic town, customizing it, validating it, and exporting it for use in QGIS, PostGIS, or SynthCCD.
-
-### Step 1: Installation
+### 1. Install
 
 ```bash
-# Using uv (recommended)
-uv pip install -e ".[dev,services]"
+# Core install (geospatial + raster + H3 + ESDA + services deps)
+uv pip install -e .
 
-# With all optional extras (raster, calibration, viz)
-uv pip install -e ".[dev,services,calibration,raster,viz]"
+# Add dev tools and the PostGIS driver
+uv pip install -e ".[dev,postgis]"
+
+# Verify
+synthgis --help
+synthgis version
+python tui.py --check   # TUI + CLI import check
 ```
 
-Or using conda/mamba:
+Or with conda/mamba: see the [User Guide §2](USERS_GUIDE.md#2-installation).
+
+### 2. Generate your first town
+
 ```bash
-conda create -n synthgis python=3.11
-conda activate synthgis
-conda install -c conda-forge geopandas shapely networkx momepy pyproj pyogrio numpy pysgn pydantic pydantic-yaml typer rich sqlalchemy geoalchemy2
-pip install -e ".[services]"
+# Copy and customise the example spec first (see Configuration below).
+# TIP: use a metre-based CRS (e.g. EPSG:3857/UTM) so spacing_m means metres —
+# the shipped EPSG:2263 example is in feet. Details: REALISM_GUIDE.md §2.
+cp config/town_spec.yaml my_town.yaml
+
+synthgis generate --config my_town.yaml --output output/my_town.gpkg
+
+# Variants
+synthgis generate -c my_town.yaml -o output/my_town.gpkg --3d \
+    --export-graph output/routing_graph.pkl          # 3D buildings + routing pickle
+synthgis generate -c my_town.yaml -o output/my_town_s8.gpkg --seed 8   # sibling town
+synthgis generate -c my_town.yaml -o output/my_town.gpkg --no-validate # skip checks
 ```
 
-Verify the installation:
+Generation runs boundaries → streets → blocks → zoning → parcels →
+buildings → address points → operational layers → routing graph →
+schools, prints validation results, exports the GeoPackage, and ends
+with a per-layer feature-count summary and the master seed used.
+(Terrain/DEM: `generate` has no `--dem` flag — use
+`synthgis buildings-3d … --dem dem.tif` afterwards or the Python
+`TerrainModel` API; see the User Guide §14.)
+
+### 3. Prefer menus? Use the TUI
+
 ```bash
-uv run python -c "from synthgis import TownSpec, SeedState; print('✅ SynthGIS installed correctly')"
-uv run synthgis --help
+python tui.py            # repo-root launcher (no install needed)
+synthgis-tui             # after `pip install -e .`
+python -m synthgis.tui   # module form
 ```
 
-### Step 2: Generate Your First Synthetic Town
+Interactive menu: **1** Generate (wizard) · **2** Validate ·
+**3** Inspect GeoPackage layers/counts · **4** Export routing graph ·
+**5** Buildings → 3D · **6/7** Start routing/LoST services ·
+**8** CLI help · **0** Quit. Every command is previewed before it runs.
+Full tour: [User Guide §4](USERS_GUIDE.md#4-the-terminal-ui-tuipy).
+
+### 4. Validate
 
 ```bash
-# Generate a small synthetic town (2D) with default configuration
-synthgis generate --config config/town_spec.yaml --output output/synthetic_town.gpkg
+synthgis validate output/my_town.gpkg --config my_town.yaml
+# → Topology: N errors, N warnings / Schema: N errors, N warnings
 
-# Add 3D buildings (NENA-REQ-003.1 compliant)
-synthgis generate --config config/town_spec.yaml --output output/synthetic_town.gpkg --3d
-
-# Use DEM terrain constraints for realistic street grades
-synthgis generate --config config/town_spec.yaml --output output/synthetic_town.gpkg --dem data/dem.tif
-
-# Export routing graph for FastAPI service startup
-synthgis generate --config config/town_spec.yaml --output output/synthetic_town.gpkg \
-    --export-graph output/routing_graph.pkl
-
-# Full generation: 3D buildings + DEM terrain + routing graph export
-synthgis generate --config config/town_spec.yaml --output output/synthetic_town.gpkg \
-    --3d --dem data/dem.tif --export-graph output/routing_graph.pkl
+# NENA QC checks against PostGIS (after loading with --postgis, §5)
+synthgis validate output/my_town.gpkg --postgis postgresql://user:pass@host/db
 ```
 
-View the output in QGIS:
+Morphology/ESDA: global Moran's I via `validate --esda`; local
+statistics (LISA, Getis-Ord) via the Python API
+`synthgis.validation.morphology`. DEM consistency via
+`validate --raster-check --dem dem.tif`. See User Guide §10.
+
+### 5. PostGIS + pgRouting (optional)
+
 ```bash
-qgis output/synthetic_town.gpkg
+synthgis generate -c my_town.yaml -o output/my_town.gpkg \
+    --postgis postgresql://user:pass@host/db --qc \
+    --pgrouting output/routing.sql
 ```
 
-### Step 3: Validate Your Output
-
-Validate topology and schema compliance offline (no PostGIS required):
+### 6. Services
 
 ```bash
-synthgis validate output/synthetic_town.gpkg --config config/town_spec.yaml
+synthgis serve-routing output/my_town.gpkg --graph-pickle output/routing_graph.pkl  # :8000
+synthgis serve-lost output/my_town.gpkg                                              # :8001
 ```
 
-Add ESDA morphology validation (Moran's I, LISA, Getis-Ord G*):
-
 ```bash
-synthgis validate output/synthetic_town.gpkg --config config/town_spec.yaml --esda
-```
-
-Add raster consistency checks:
-
-```bash
-synthgis validate output/synthetic_town.gpkg --config config/town_spec.yaml --raster-check
-```
-
-Run NENA QC checks (requires PostGIS):
-
-```bash
-synthgis generate --config config/town_spec.yaml --output out.gpkg \
-    --postgis postgresql://user:pass@db/synthgis --qc
-```
-
-### Step 4: Start Services
-
-Start the FastAPI routing API:
-
-```bash
-synthgis serve-routing output/synthetic_town.gpkg --graph-pickle output/routing_graph.pkl
-```
-
-Test routing:
-```bash
-curl -X POST http://localhost:8000/route \
-  -H "Content-Type: application/json" \
+curl http://localhost:8000/health
+curl http://localhost:8000/stats
+# Coordinates must be in the town's projected CRS (feet for EPSG:2263 example):
+curl -X POST http://localhost:8000/route -H "Content-Type: application/json" \
   -d '{"origin": {"x": 950000, "y": 200000}, "destination": {"x": 1000000, "y": 250000}}'
 ```
 
-Start the LoST (RFC 5222) service:
+Endpoints: `/health`, `/stats`, `/route`, `/isochrone`, `/nearest`,
+`/graph/load|save|load_pickle`; LoST: `POST /lost/findService`,
+`GET /lost/health`. Details: [User Guide §6](USERS_GUIDE.md#6-services-routing--lost).
 
-```bash
-synthgis serve-lost output/synthetic_town.gpkg
-```
-
-Test LoST:
-```bash
-curl -X POST http://localhost:8001/lost/findService \
-  -H "Content-Type: application/xml" \
-  -d '<findService xmlns="urn:ietf:params:xml:ns:lost1"><serviceBoundary>urn:emergency:service:sos.psap</serviceBoundary><location><gml:Point xmlns:gml="http://www.opengis.net/gml"><gml:pos>40.7128 -74.0060</gml:pos></gml:Point></location></findService>'
-```
+Open the result in QGIS anytime: `qgis output/my_town.gpkg`.
 
 ---
 
-## ⚙️ Configuration Reference
+## ⌨️ CLI reference (summary)
 
-Edit `config/town_spec.yaml` to customize your synthetic town. Below is a reference for all configuration sections:
+Full reference with every flag: [User Guide §5](USERS_GUIDE.md#5-cli-reference). Verify live anytime with `synthgis <command> --help`.
 
-### Metadata
+| Command | Purpose |
+|---|---|
+| `synthgis generate -c SPEC -o OUT.gpkg` | Generate a town (`--seed`, `--3d/--2d`, `--dem`, `--population-target N`, `--validate/--no-validate`, `--export-graph`, `--pgrouting`, `--postgis [--qc]`) |
+| `synthgis validate IN.gpkg` | Offline topology/schema checks (`--config`, `--postgis` QC, `--esda`, `--raster-check --dem`) |
+| `synthgis population IN.gpkg` | Population estimate from buildings (`--household-size`, `--vacancy-rate`, `--sqm-per-person`, `--json`; `generate` also writes it to `metadata`) |
+| `synthgis export-graph IN.gpkg -o graph.pkl` | Routing-graph pickle from an existing GeoPackage |
+| `synthgis buildings-3d IN.gpkg -o OUT.gpkg [--dem] [-c SPEC] [--seed]` | 2D footprints → Z-enabled `Building3D` |
+| `synthgis serve-routing GPKG` | FastAPI routing service (`--host`, `--port/-p`, `--graph-pickle`) |
+| `synthgis serve-lost GPKG` | LoST (RFC 5222) service (`--host`, `--port/-p`) |
+| `synthgis version` | Print version |
+| `synthgis nena-report --schema YAML -o XLSX` | NENA schema → Excel workbook (Summary + per-layer sheets) |
 
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `name` | string | `"Synthville"` | Fictional town name |
-| `state` | string | `"SY"` | Fictional USPS state code |
-| `county` | string | `"Synthetic County"` | County name |
-| `municipality` | string | `"Synthville"` | Municipality name |
-| `nguid_domain` | string | `"synthgis.local"` | NENA NGUID domain (must be fictional) |
-| `disclaimer` | string | `"SYNTHETIC DATA..."` | Disclaimer text |
-| `license` | string | `"CC-BY-4.0"` | Data license |
-
-### CRS (Coordinate Reference System)
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `projected` | string | `"EPSG:2263"` | Projected CRS for generation (e.g., State Plane) |
-| `geographic` | string | `"EPSG:4326"` | Geographic CRS for export (WGS84) |
-
-### Extent
-
-Define the bounding box for your synthetic town in projected CRS coordinates:
-
-```yaml
-extent:
-  minx: 900000   # West edge
-  maxx: 1050000  # East edge
-  miny: 180000   # South edge
-  maxy: 300000   # North edge
-```
-
-### Seed
-
-```yaml
-seed: 42  # Set for reproducibility; null = random
-```
-
-### Street Hierarchy
-
-Configure up to four street levels: arterial, collector, local, cul_de_sac.
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `target_length_km` | float | varies | Target total length in km |
-| `spacing_m` | float | varies | Typical spacing between parallel streets |
-| `road_class` | string | required | NENA RoadClass: I, US, SH, CO, LO, PV, RA |
-| `speed_mph` | int | required | Speed limit in mph (5-80) |
-| `lanes` | int | 2 | Number of lanes (1-6) |
-| `divided` | bool | false | Divided highway |
-
-Example:
-```yaml
-street_hierarchy:
-  arterial:
-    target_length_km: 15
-    spacing_m: 800
-    road_class: "SH"
-    speed_mph: 45
-    lanes: 2
-    divided: false
-  collector:
-    target_length_km: 30
-    spacing_m: 300
-    road_class: "CO"
-    speed_mph: 35
-  local:
-    target_length_km: 80
-    spacing_m: 100
-    road_class: "LO"
-    speed_mph: 25
-  cul_de_sac:
-    target_length_km: 5
-    spacing_m: 50
-    road_class: "LO"
-    speed_mph: 15
-```
-
-### Zoning
-
-Configure land use proportions and parcel constraints:
-
-| Zone | Proportion | Min Area (sqm) | Max Area (sqm) | Setback (m) | Coverage | Floors |
-|------|-----------|----------------|----------------|-------------|----------|--------|
-| residential | 0.65 | 400 | 2000 | 6 | 0.35 | [1, 2] |
-| commercial | 0.20 | 1000 | 10000 | 10 | 0.50 | [1, 3] |
-| industrial | 0.10 | 5000 | 50000 | 15 | 0.60 | [1, 2] |
-| civic | 0.05 | 2000 | 20000 | 10 | 0.40 | [1, 3] |
-
-Proportions must sum to 1.0.
-
-### Addressing
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `scheme` | string | `"grid_quadrant"` | `grid_quadrant`, `mile_marker`, or `sequential` |
-| `quadrant_origin` | string | `"center"` | `center`, `sw`, `nw`, `se`, `ne` |
-| `base_interval` | int | 100 | Addresses per block face |
-| `parity` | string | `"even_odd"` | `even_odd`, `all_even`, `all_odd` |
-
-### Operational
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `psap_count` | int | 1 | Number of PSAPs |
-| `fire_stations` | int | 2 | Number of fire stations |
-| `police_stations` | int | 1 | Number of police stations |
-| `ems_stations` | int | 2 | Number of EMS stations |
-| `hospitals` | int | 1 | Number of hospitals |
-| `response_zones_per_service` | int | 4 | Response zones per service |
-
-### 3D Buildings (NENA-REQ-003.1)
-
-```yaml
-buildings_3d:
-  enabled: false
-  floor_height_m: 3.0
-  roof_type_by_zone:
-    residential: "gabled"
-    commercial: "flat"
-    industrial: "flat"
-    civic: "hipped"
-  roof_pitch_deg: 30.0
-  eaves_overhang_m: 0.5
-  include_interior: false
-```
-
-### Terrain & DEM
-
-```yaml
-terrain:
-  dem_path: null                    # Path to input DEM (GeoTIFF); null = flat terrain
-  max_grade_pct: 8.0                # Maximum street grade (%)
-  derive_hydrology_from_dem: false  # Derive streams from DEM flow accumulation
-  flow_accum_threshold: 1000
-  slope_threshold_deg: 15.0
-```
-
-### H3 Spatial Indexing
-
-```yaml
-h3:
-  enabled: false
-  resolution: 9                     # H3 resolution (9 = ~174m edge)
-  zones_as_h3: false                # Export response zones as H3 cells
-  isochrones_as_h3: false           # Export isochrones as H3 aggregation
-```
+Also available as `python -m synthgis.cli …` (what the TUI runs).
 
 ---
 
-## 🗺️ Generated Layers Reference
+## ⚙️ Configuration (summary)
 
-### Required Layers (NENA-STA-006.3)
+Edit a copy of `config/town_spec.yaml` (`TownSpec` in
+`src/synthgis/config.py`, Pydantic-validated at load). Full tables with
+ranges/defaults: [User Guide §7](USERS_GUIDE.md#7-configuration-reference);
+tuning advice: [Realism Guide](REALISM_GUIDE.md).
 
-| Layer | Description |
-|-------|-------------|
-| `RoadCenterLine` | Street centerlines with CLDXF address ranges |
-| `SiteStructureAddressPoint` | Address points with full sub-address |
-| `PsapPolygon` | PSAP service boundaries |
-| `FirePolygon` | Fire service boundaries |
-| `PolicePolygon` | Law enforcement boundaries |
-| `EmsPolygon` | EMS boundaries |
-| `ProvisioningPolygon` | Data authority extent |
+```yaml
+metadata: {name: "Synthville", state: "SY", county: "Synthetic County",
+           municipality: "Synthville", nguid_domain: "synthgis.local",
+           disclaimer: "SYNTHETIC DATA - NOT FOR OPERATIONAL USE", license: "CC-BY-4.0"}
+crs:      {projected: "EPSG:2263", geographic: "EPSG:4326"}   # ⚠️ feet CRS — see Realism Guide §2
+extent:   {minx: 900000, maxx: 1050000, miny: 180000, maxy: 300000}
+seed: 42                                                   # null = random per run
 
-### Strongly Recommended Layers
+street_hierarchy:                # spacing_m (in CRS units!) drives layout;
+  arterial:  {spacing_m: 800, road_class: "SH", speed_mph: 45, lanes: 2, divided: false}
+  collector: {spacing_m: 300, road_class: "CO", speed_mph: 35, lanes: 2, divided: false}
+  local:     {spacing_m: 100, road_class: "LO", speed_mph: 25, lanes: 2, divided: false}
+  cul_de_sac:{target_length_km: 5, spacing_m: 50, road_class: "LO", speed_mph: 15, lanes: 2, divided: false}
 
-| Layer | Description |
-|-------|-------------|
-| `*ZonePolygon` | Response zones per service |
-| `*StationPoint` | Fire/Police/EMS/Hospital stations |
-| `*RunCard` | Zone→apparatus dispatch rules |
+zoning:                          # proportions MUST sum to 1.0
+  residential: {proportion: 0.65, min_parcel_sqm: 400,  max_parcel_sqm: 2000,  setback_m: 6,  building_coverage: 0.35, floors: [1, 2]}
+  commercial:  {proportion: 0.20, min_parcel_sqm: 1000, max_parcel_sqm: 10000, setback_m: 10, building_coverage: 0.50, floors: [1, 3]}
+  industrial:  {proportion: 0.10, min_parcel_sqm: 5000, max_parcel_sqm: 50000, setback_m: 15, building_coverage: 0.60, floors: [1, 2]}
+  civic:       {proportion: 0.05, min_parcel_sqm: 2000, max_parcel_sqm: 20000, setback_m: 10, building_coverage: 0.40, floors: [1, 3]}
 
-### Recommended Layers
+addressing:   {scheme: "grid_quadrant", quadrant_origin: "center", base_interval: 100, parity: "even_odd"}
+operational:  {psap_count: 1, fire_stations: 2, police_stations: 1, ems_stations: 2,
+               hospitals: 1, response_zones_per_service: 4,
+               schools: {enabled: true, count_per_zone: 1, min_students: 100, max_students: 2000}}
+hydrology:    {enabled: true, stream_count: 1, min_width_m: 10, max_width_m: 50}
+```
 
-| Layer | Description |
-|-------|-------------|
-| `RailroadCenterLine` | Rail infrastructure |
-| `HydrologyLine/Polygon` | Water features |
-| `LocationMarkerPoint` | Mile markers, call boxes |
-
-### 3D Layers (NENA-REQ-003.1)
-
-| Layer | Description |
-|-------|-------------|
-| `Building3D` | Z-enabled building footprints with elevation |
-
-### Operational Extensions
-
-| Layer | Description |
-|-------|-------------|
-| `FireStationPoint` | Fire station locations |
-| `PoliceStationPoint` | Police station locations |
-| `EmsStationPoint` | EMS station locations |
-| `HospitalPoint` | Hospital locations |
-| `FireZonePolygon` | Fire response zones |
-| `PoliceZonePolygon` | Police response zones |
-| `EmsZonePolygon` | EMS response zones |
+Notes:
+- `road_class` ∈ `{I, US, SH, CO, LO, PV, RA}`; `speed_mph` 5–80; `lanes` 1–6.
+- `terrain:` (`dem_path`, `max_grade_pct`), `h3:` (zone layers),
+  `buildings_3d:` (roofs/floors/`enabled`) and `services:` are in the
+  schema; the `services:` block is parsed but the `serve-*` CLI flags
+  remain authoritative. Address ranges are assigned per street name
+  honoring `addressing:` parity/interval. See User Guide §14 /
+  Realism Guide §12 for the remaining honest limits.
 
 ---
 
-## 🗺️ Using SynthGIS Data in QGIS
+## 🗺️ Generated layers
 
-1. Open QGIS
-2. Add Layer → Add Vector Layer
-3. Select your `.gpkg` file
-4. Choose the layers you want to display
-5. Style by fields like `RoadClass`, `zone_type`, or `PlaceType`
+| Group | Layers |
+|---|---|
+| Required (NENA-STA-006.3) | `RoadCenterLine`, `SiteStructureAddressPoint`, `PsapPolygon`, `FirePolygon`, `PolicePolygon`, `EmsPolygon`, `ProvisioningPolygon` |
+| Strongly recommended / operational | `Fire/Police/EmsStationPoint`, `HospitalPoint`, `Fire/Police/EmsZonePolygon`, `Fire/Police/EmsRunCard`, `SchoolPolygon` |
+| Recommended (when generated) | `RailroadCenterLine`, `HydrologyLine`, `HydrologyPolygon`, `LocationMarkerPoint`, `DistanceMarkerPoint`, `SiteStructureAddressPolygon`, `CoastGuardPolygon`, `PoisonControlPolygon`, `A1–A5Polygon` |
+| Authoring (always written) | `Parcel`, `BuildingFootprint` (feed `buildings-3d`/DEM/ESDA workflows) |
+| 3D (`--3d`) | `Building3D` (Z-enabled, with `height_m`, `roof_type`, …) |
+| Always | `metadata` — standard/version, master seed + substreams, town/extent facts, feature counts |
+
+Run cards are exported as points at their zone centroids. Empty layers
+are skipped, so small towns may have fewer layers. Field-level detail:
+User Guide §8.
 
 ---
 
-## 🔌 Using SynthGIS Data in SynthCCD
+## 🗺️ Using SynthGIS data
+
+- **QGIS:** *Layer → Add Layer → Add Vector Layer* → pick the `.gpkg`;
+  style by `RoadClass` / `zone_type` / `PlaceType`. Walkthrough:
+  [`docs/QGIS_Training_Guide.md`](docs/QGIS_Training_Guide.md).
+- **Python / SynthCCD:**
 
 ```python
-# In SynthCCD
 import geopandas as gpd
 
-class SynthGISLoader:
-    def __init__(self, gpkg_path: str):
-        self.gpkg = gpkg_path
-
-    def road_network(self) -> gpd.GeoDataFrame:
-        return gpd.read_file(self.gpkg, layer="RoadCenterLine")
-
-    def address_points(self) -> gpd.GeoDataFrame:
-        return gpd.read_file(self.gpkg, layer="SiteStructureAddressPoint")
-
-    def service_boundaries(self, service: str) -> gpd.GeoDataFrame:
-        layer_map = {
-            "psap": "PsapPolygon",
-            "fire": "FirePolygon",
-            "police": "PolicePolygon",
-            "ems": "EmsPolygon",
-        }
-        return gpd.read_file(self.gpkg, layer=layer_map[service])
-
-    def geocode(self, address: str) -> gpd.Point:
-        # Local interpolation using RCL address ranges
-        pass
-
-    def route(self, from_pt: gpd.Point, to_pt: gpd.GeoDataFrame) -> gpd.LineString:
-        # NetworkX routing on RoadCenterLine graph
-        pass
+roads   = gpd.read_file("output/my_town.gpkg", layer="RoadCenterLine")
+addrs   = gpd.read_file("output/my_town.gpkg", layer="SiteStructureAddressPoint")
+psaps   = gpd.read_file("output/my_town.gpkg", layer="PsapPolygon")
+stations = gpd.read_file("output/my_town.gpkg", layer="FireStationPoint")
+# For routing, prefer the exported graph pickle or the routing service
+# (User Guide §6/§9) over rebuilding a graph from centerlines.
 ```
+
+- **Notebooks:** `notebooks/01_town_generation.ipynb`,
+  `02_morphology_analysis.ipynb`, `02_validation_and_qc.ipynb`,
+  `04_synthccd_integration.ipynb`, `05_3d_buildings.ipynb`.
 
 ---
 
-## 📊 Validation Checks
+## 📊 Validation
 
-### Topology & Schema (offline)
-- Geometry validity
-- Zero-length segments
-- Address range direction & parity
-- Duplicate NGUIDs
-- Boundary gaps/overlaps
-- Centerlines split at boundaries
-- Required field completeness
-
-### NENA QC Checks (requires PostGIS)
-- `rcl_geometry_valid` — Road centerline geometry validity
-- `ssap_geometry_valid` — Address point geometry validity
-- `rcl_duplicate_nguid` — Duplicate NGUID detection
-- `ssap_near_street` — Address points within 100m of streets
-- `boundary_service_within_provisioning` — Service boundaries within provisioning
-- `rcl_split_at_boundaries` — Centerlines split at provisioning boundary
-
-### ESDA Morphology Checks
-- Global Moran's I — Spatial autocorrelation
-- Local LISA — Local spatial clusters
-- Getis-Ord G* — Hot/cold spot analysis
+- **Offline (default in `generate`, or `synthgis validate`):** geometry
+  validity, zero-length segments, duplicate NGUIDs, address-range
+  direction/parity, boundary gaps/overlaps, centerlines split at
+  boundaries, required-field/domain completeness. Generation exports
+  even when validation reports errors — read the counts.
+- **PostGIS QC (`--postgis … --qc`):** `rcl_geometry_valid`,
+  `ssap_geometry_valid`, `rcl_duplicate_nguid`, `ssap_near_street`,
+  `boundary_service_within_provisioning`, `rcl_split_at_boundaries`.
+- **Morphology (Python):** global Moran's I, LISA, Getis-Ord G* via
+  `synthgis.validation.morphology` — use it in the realism loop
+  (Realism Guide §10).
 
 ---
 
 ## 📚 Documentation
 
-- [`docs/NENA_NG911_GIS_Standards_Reference.md`](docs/NENA_NG911_GIS_Standards_Reference.md) — NENA schema reference
-- [`docs/Synthetic_Geodata_Research_Summary.md`](docs/Synthetic_Geodata_Research_Summary.md) — Research survey
-- [`docs/SynthGIS_Architecture_Design.md`](docs/SynthGIS_Architecture_Design.md) — Architecture & module specs
-- [`docs/Persistence_and_Expansion.md`](docs/Persistence_and_Expansion.md) — Town persistence & expansion
+- **[User Guide](USERS_GUIDE.md)** — installation, tutorials, TUI, CLI/services reference, config reference, troubleshooting, known limitations
+- **[Realism Guide](REALISM_GUIDE.md)** — tuning spacings, zoning, seeds, stations, terrain/3D; archetype recipes (village → suburb → dense city → industrial corridor)
 - [`docs/QGIS_Training_Guide.md`](docs/QGIS_Training_Guide.md) — QGIS workflow
-- [`EXTENDING.md`](EXTENDING.md) — Developer extension guide
+- [`docs/Persistence_and_Expansion.md`](docs/Persistence_and_Expansion.md) — town persistence & expansion
+- [`EXTENDING.md`](EXTENDING.md) — developer extension guide
+- [`NENA_NG911_GIS_Standards_Reference.md`](NENA_NG911_GIS_Standards_Reference.md) — NENA schema reference
+- [`Synthetic_Geodata_Research_Summary.md`](Synthetic_Geodata_Research_Summary.md) — research survey
+- [`SynthGIS_Architecture_Design.md`](SynthGIS_Architecture_Design.md) — architecture & module specs
 - [`synthetic_town_nena_ng9_1_1_blueprint.md`](synthetic_town_nena_ng9_1_1_blueprint.md) — PostGIS schema & QC SQL reference
 
 ---

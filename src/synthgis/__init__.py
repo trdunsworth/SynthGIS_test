@@ -11,6 +11,7 @@ __author__ = "Tony Dunsworth"
 __license__ = "MIT"
 
 from .config import TownSpec, CRSConfig, StreetHierarchyConfig, ZoningConfig, SchoolConfig
+from .demographics import PopulationEstimate, estimate_population
 from .seeding import SeedState
 from .services import create_routing_app, RoutingService, create_lost_app, LoSTService
 
@@ -21,6 +22,8 @@ __all__ = [
     "ZoningConfig",
     "SchoolConfig",
     "SeedState",
+    "PopulationEstimate",
+    "estimate_population",
     "create_routing_app",
     "RoutingService",
     "create_lost_app",

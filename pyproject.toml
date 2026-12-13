@@ -58,6 +58,8 @@ dependencies = [
     "geopy>=2.4",
     # Cartographic visualization (NEW)
     "cartopy>=0.23",
+    # Excel reporting (synthgis nena-report)
+    "openpyxl>=3.1",
     # Services
     "fastapi>=0.110",
     "uvicorn>=0.29",
@@ -68,6 +70,8 @@ dependencies = [
 dev = [
     "pytest>=8.0",
     "pytest-cov>=4.0",
+    "httpx2>=2.0",  # starlette TestClient transport (services tests); httpx<0.28-era starlette falls back to httpx, current starlette wants httpx2
+    "httpx>=0.27",
     "ruff>=0.3",
     "mypy>=1.8",
     "jupyter>=1.0",
@@ -87,6 +91,7 @@ viz = ["cartopy>=0.23", "matplotlib>=3.8", "contextily>=1.6"]
 
 [project.scripts]
 synthgis = "synthgis.cli:app"
+synthgis-tui = "synthgis.tui:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
