@@ -821,6 +821,22 @@ All layers carry the common metadata fields `State`, `County`,
 
 ---
 
+### Opening the GeoPackage in QGIS
+
+1. **Layer → Add Layer → Add Vector Layer…** (or press `Ctrl+Shift+V`)
+2. **Source Type**: `File` (default)
+3. **Vector Dataset(s)**: click `…` → browse to your `output/*.gpkg`
+4. Click **Add** → QGIS opens a **Select Vector Layers to Add** dialog listing all 24 layers
+5. Select the layers you want (hold `Ctrl`/`Shift` for multi-select) → **OK**
+
+**Tip:** Drag-and-drop the `.gpkg` file from your file manager directly onto the QGIS map canvas — it opens the same layer-selection dialog.
+
+**Alternative (DB Manager):**
+- **Database → DB Manager → GeoPackage** → connect to the `.gpkg` → right-click any layer → **Add to Canvas**
+- Lets you run SQL queries (see recipes in §A.5) before loading.
+
+---
+
 ### A.1 NENA Layers Written by SynthGIS
 
 SynthGIS generates a subset of NENA-STA-006.3 layers. The following are **always written**:
