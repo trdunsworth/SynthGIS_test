@@ -798,6 +798,272 @@ Documented so you don't build on sand:
 
 ---
 
+## Appendix A: Layer & Field Reference (GeoPackage)
+
+Every `generate` run writes a single `.gpkg` with the layers below.
+**Required NENA layers** (`RoadCenterLine`, `SiteStructureAddressPoint`,
+`PsapPolygon`, `FirePolygon`, `PolicePolygon`, `EmsPolygon`,
+`ProvisioningPolygon`, `SchoolPolygon`, station/zone/run-card layers)
+use **full NENA/CLDXF field names** (e.g. `St_Name`, `FromAddr_L`,
+`AddNum`, `PlaceType`, `NGUID`).
+
+**Authoring / SynthGIS-extension layers** (`Parcel`, `BuildingFootprint`,
+`Building3D`, H3 layers, `metadata`) use **lowercase snake_case** field
+names (e.g. `parcel_id`, `building_type`, `residential_floors`). This
+is a deliberate choice — the authoring layers feed downstream tools
+(`buildings-3d`, DEM/ESDA workflows) and lowercase is more ergonomic in
+Python/GeoPandas.
+
+All layers carry the common metadata fields `State`, `County`,
+`Inc_Muni`, `DateUpdate`, `DataSource=SYNTHETIC`,
+`Disclaimer=NOT FOR OPERATIONAL USE` plus a NENA-format `NGUID`
+(`urn:emergency:uid:gid:{domain}:{id}`) on the NENA layers.
+
+---
+
+### A.1 NENA Layers Written by SynthGIS
+
+SynthGIS generates a subset of NENA-STA-006.3 layers. The following are **always written**:
+
+#### `RoadCenterLine` — LineString
+Street centerlines with address ranges and routing attributes.
+
+| Field | Type | Domain / Notes |
+|-------|------|----------------|
+| `NGUID` | String | Primary key |
+| `St_PreMod` | String | Street name prefix modifier (e.g. "Old") |
+| `St_PreDir` | String | Prefix direction (N, S, E, W, NE, NW, SE, SW) |
+| `St_PreTyp` | String | Prefix type (e.g. "Old" in "Old County Rd") |
+| `St_PreTypSep` | String | Separator (e.g. " " in "Old County") |
+| `St_Name` | String | **Base street name** (e.g. "Main", "Elm") |
+| `St_PosTyp` | String | Suffix type (St, Ave, Blvd, Rd, Dr, Ln, Ct, Pl, Way, Pkwy, Cir, Trl, etc.) |
+| `St_PosDir` | String | Suffix direction |
+| `St_PosMod` | String | Suffix modifier (e.g. "Extended") |
+| `RoadClass` | String | `I`=Interstate, `US`=US Hwy, `SH`=State Hwy, `CO`=County, `LO`=Local, `PV`=Private, `RA`=Ramp |
+| `SpeedLimit` | Integer | mph |
+| `Lanes` | Integer | Total through lanes |
+| `Divided` | Boolean | Median-divided |
+| `OneWay` | String | `B`=both, `FT`=from-to, `TF`=to-from |
+| `FromAddr_L` | Integer | Left-side **from** address number (low) |
+| `ToAddr_L` | Integer | Left-side **to** address number (high) |
+| `FromAddr_R` | Integer | Right-side **from** address number (low) |
+| `ToAddr_R` | Integer | Right-side **to** address number (high) |
+| `Parity_L` | String | Left parity: `E`=even, `O`=odd, `B`=both, `Z`=zero |
+| `Parity_R` | String | Right parity |
+| `exceeds_max_grade` | Boolean | True if segment grade > `terrain.max_grade_pct` (only with `--dem`) |
+
+**QGIS styling tips:**
+- Categorized → `RoadClass`: `I/US/SH`=red (2.0), `CO`=orange (1.5), `LO`=gray (0.8), `PV`=light gray (0.5), dashed for cul-de-sac (`St_PosTyp`=`Ct`/`Pl`/`Cir`)
+- Labels → `St_Name` || ' ' || `St_PosTyp`, curved placement
+- Show ranges: label expression `'L: ' || "FromAddr_L" || '-' || "ToAddr_L" || '\nR: ' || "FromAddr_R" || '-' || "ToAddr_R"`
+
+---
+
+#### `SiteStructureAddressPoint` — Point
+CLDXF Site/Structure Address Points (SSAP). One row per addressable
+location (structure entrance, unit, suite, building centroid).
+
+| Field | Type | Domain / Notes |
+|-------|------|----------------|
+| `NGUID` | String | Primary key |
+| `AddNum` | Integer | Address number (house number) |
+| `AddNumSuf` | String | Suffix (e.g. "A", "B", "1/2") |
+| `St_PreDir` | String | Prefix direction |
+| `St_PreTyp` | String | Prefix type |
+| `St_Name` | String | **Base street name** (matches `RoadCenterLine.St_Name`) |
+| `St_PosTyp` | String | Suffix type |
+| `St_PosDir` | String | Suffix direction |
+| `SiteName` | String | Site/building name (e.g. "Featureville University", "Acme Corporate Campus") |
+| `Building` | String | Building identifier (e.g. "Bldg A", "1") |
+| `Floor` | String | Floor/level (e.g. "1", "2", "B", "M") |
+| `Unit` | String | Unit/suite number (e.g. "101", "Suite 200") |
+| `Room` | String | Room number (government/office) |
+| `Seat` | String | Seat/workstation (rare) |
+| `PlaceType` | String | `S`=Site, `ST`=Structure, `B`=Building, `U`=Unit |
+| `Placement` | String | `CEN`=centroid, `ENT`=entrance, `STR`=structure, `PAR`=parcel |
+| `Parity` | String | `E`=even, `O`=odd, `B`=both, `Z`=zero |
+| `BuildingNGUID` | String | FK → `BuildingFootprint.NGUID` (when address falls on a building) |
+| `ESN` | String | Emergency Service Number |
+| `PostCode` | String | ZIP / postcode (synthetic) |
+| `Uninc_Comm` | String | Unincorporated community name |
+
+**QGIS styling tips:**
+- Categorized → `PlaceType`: `U` (unit) = small square, `ST`/`B` (structure) = larger circle, `S` (site) = triangle
+- Labels → `"AddNum" || coalesce(' ' || "AddNumSuf", '') || ' ' || "St_Name" || ' ' || "St_PosTyp" || coalesce(' ' || "Unit", '')`
+- Filter one street: `"St_Name" = 'Main' AND "St_PosTyp" = 'St'`
+- Join to buildings: Layer Properties → Joins → `BuildingNGUID` = `BuildingFootprint.NGUID`
+
+---
+
+#### `PsapPolygon` — Polygon
+Public Safety Answering Point boundaries (9-1-1 call routing).
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `NGUID` | String | PK |
+| `Name` | String | PSAP name |
+| `ServiceURN` | String | `urn:service:sos` |
+| `ServiceNum` | String | 911 |
+| `State`, `County`, `Inc_Muni` | String | Jurisdiction |
+
+---
+
+#### `FirePolygon`, `PolicePolygon`, `EmsPolygon` — Polygon
+Service-area polygons for fire, police, EMS dispatch.
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `NGUID` | String | PK |
+| `Name` | String | Service area name |
+| `ServiceURN` | String | `urn:service:sos.fire` / `police` / `ems` |
+| `ServiceNum` | String | Dispatch phone |
+| `State`, `County`, `Inc_Muni` | String | Jurisdiction |
+
+---
+
+#### `ProvisioningPolygon` — Polygon
+GIS data provisioning boundary (exchange area).
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `NGUID` | String | PK |
+| `Name` | String | Provisioning area name |
+| `ServiceURN` | String | `urn:service:sos.provisioning` |
+| `State`, `County` | String | Jurisdiction |
+
+---
+
+### A.1.9 NENA Layers NOT Generated by SynthGIS (reserved in layer order)
+
+The following layers are defined in NENA-STA-006.3 and appear in the
+exporter's `NENA_LAYER_ORDER` but are **not currently generated** by
+SynthGIS (they remain empty/absent in the GeoPackage):
+
+- `CoastGuardPolygon`, `PoisonControlPolygon`
+- `A1Polygon`–`A5Polygon` (additional service boundaries)
+- `RailroadCenterLine`, `HydrologyLine`, `HydrologyPolygon`
+- `LocationMarkerPoint`, `DistanceMarkerPoint`, `SiteStructureAddressPolygon`
+
+These are reserved for future implementation or for users to populate
+post-generation.
+
+---
+
+### A.2 Authoring Layers (always written)
+
+#### `Parcel` — MultiPolygon
+Subdivided lots (one per parcel). Feature-site parcels (university,
+industrial park, etc.) have `feature_type` / `feature_name` set.
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `parcel_id` | Integer | Sequential parcel ID (PK within layer) |
+| `source_block_area` | Real | Parent block area m² |
+| `setback_m` | Real | Zone setback used |
+| `zone_type` | String | `residential`, `commercial`, `industrial`, `civic` |
+| `block_id` | Integer | Source block index |
+| `parcel_area` | Real | Parcel area m² |
+| `parcel_perimeter` | Real | Parcel perimeter m |
+| `feature_type` | String | `university`, `industrial_park`, … (NULL for normal) |
+| `feature_name` | String | e.g. "Featureville University" |
+| `dem_mean` | Real | Mean DEM elevation (if `--dem`) |
+| `ground_elevation` | Real | Ground elevation at parcel centroid |
+
+---
+
+#### `BuildingFootprint` — Polygon
+2D building footprints. One per building (feature-site buildings included).
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `building_id` | Integer | Sequential building ID within parcel (not globally unique) |
+| `parcel_id` | Integer | FK → `Parcel.parcel_id` |
+| `zone_type` | String | `residential`, `commercial`, `industrial`, `civic` |
+| `floors` | Integer | Total floors above grade |
+| `building_type` | String | `house`, `duplex`, `townhouse`, `apartment`, `mixed_use`, `retail`, `office`, `warehouse`, `courthouse`, `city_hall`, `university_classroom`, `university_dormitory`, … |
+| `mixed_use` | Boolean | True if retail base + residential above |
+| `residential_floors` | Integer | Floors used for housing (0 for pure commercial) |
+| `commercial_floors` | Integer | Floors used for retail/office (0 for pure residential) |
+| `feature_type` | String | `university`, `industrial_park`, … (NULL for normal) |
+| `feature_name` | String | Site name (e.g. "Featureville University") |
+| `SiteName` | String | Same as `feature_name` |
+| `building_area` | Real | Footprint area m² |
+| `building_perimeter` | Real | m |
+| `feature_daytime` | Real | Daytime occupancy (students/employees) for feature buildings |
+
+---
+
+#### `Building3D` — MultiPolygon Z (only with `--3d` / `--2d` not given)
+Extruded 3D buildings with roof forms. Includes all `BuildingFootprint` fields plus:
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `ground_elevation` | Real | Base elevation (same as `ground_elevation_m`) |
+| `height_m` | Real | Total building height |
+| `volume_m3` | Real | Building volume |
+| `roof_area_m2` | Real | Roof plan area |
+| `wall_area_m2` | Real | Wall surface area |
+| `floor_area_m2` | Real | Total floor area (footprint × floors) |
+| `centroid_z` | Real | Centroid Z coordinate |
+| `roof_type` | String | `flat`, `gable`, `hip`, `mansard`, `gambrel`, `shed`, `dome` |
+| `floor_height_m` | Real | Average floor-to-floor height |
+| `ground_elevation_m` | Real | Base elevation (duplicate for clarity) |
+| `geometry` | MultiPolygon Z | Extruded 3D geometry with Z coordinates |
+
+---
+
+### A.3 Operational Layers
+
+| Layer | Geometry | Key fields |
+|-------|----------|------------|
+| `SchoolPolygon` | Polygon | `NGUID`, `Name`, `SchoolType` (`E`=Elementary, `M`=Middle, `H`=High, `P`=Private, `C`=College), `GradeRange`, `Capacity`, `Students`, `State`, `County`, `Inc_Muni` |
+| `FireStationPoint`, `PoliceStationPoint`, `EmsStationPoint` | Point | `NGUID`, `StationName`, `StationNum`, `ServiceType`, `Address`, `City`, `State`, `Zip`, `Phone`, `Staffing`, `Apparatus` |
+| `HospitalPoint` | Point | `NGUID`, `HospitalName`, `HospitalType`, `TraumaLevel`, `ED`, `Helipad`, `Address`, `City`, `State`, `Zip`, `Phone` |
+| `FireZonePolygon`, `PoliceZonePolygon`, `EmsZonePolygon` | Polygon | `NGUID`, `ZoneName`, `ZoneNum`, `StationID` (FK → station `StationNum`), `ServiceType` |
+| `FireRunCard`, `PoliceRunCard`, `EmsRunCard` | Point (no geometry) | `NGUID`, `ZoneID` (FK → zone `ZoneNum`), `AlarmLevel`, `Apparatus`, `StationID` (FK → station `StationNum`), `ServiceType`, `Order` |
+
+---
+
+### A.4 Optional / Derived Layers
+
+| Layer | When written | Notes |
+|-------|--------------|-------|
+| `FireZoneH3Polygon`, `PoliceZoneH3Polygon`, `EmsZoneH3Polygon` | `h3.enabled: true` + `zones_as_h3: true` | H3 hex response zones. Fields: `h3_index` (string), `zone_id` (int FK to zone), `geometry` (Polygon) |
+| `RoutingGraph_Nodes`, `RoutingGraph_Edges` | `export-graph` or `serve-routing` startup | pgRouting-compatible topology (SRID from town CRS) |
+| `metadata` | Always | Key/value table (non-spatial). Keys include: `population_estimate`, `population_low`, `population_high`, `population_assumptions` (JSON), `population_target`, `population_target_met`, `extent_scale_factor`, `population_calibration_actions` (JSON), `population_dry_run_estimate`, `master_seed`, `generation_timestamp`, `town_name`, `state`, `county`, `municipality`, `nguid_domain`, `crs_projected`, `crs_geographic`, `feature_counts` (JSON), `spec_yaml` (full spec) |
+
+---
+
+### A.5 Quick QGIS Recipes
+
+**Full address label (single line):**
+```sql
+"AddNum" || coalesce(' ' || "AddNumSuf", '') || ' ' ||
+"St_PreDir" || ' ' || "St_Name" || ' ' || "St_PosTyp" || ' ' || "St_PosDir" ||
+coalesce(' ' || "Building", '') ||
+coalesce(' Fl ' || "Floor", '') ||
+coalesce(' Unit ' || "Unit", '') ||
+coalesce(' Room ' || "Room", '')
+```
+
+**Join addresses → buildings → parcels (uses actual field names):**
+1. `SiteStructureAddressPoint` → Join → `BuildingFootprint` on `BuildingNGUID` = `NGUID` (if `BuildingNGUID` column exists; otherwise spatially join nearest building)
+2. `BuildingFootprint` → Join → `Parcel` on `parcel_id` = `parcel_id`
+
+**Find all addresses on a street:**
+```sql
+SELECT * FROM "SiteStructureAddressPoint"
+WHERE "St_Name" = 'Main' AND "St_PosTyp" = 'St'
+ORDER BY "AddNum";
+```
+
+**Population estimate from metadata:**
+```sql
+SELECT * FROM "metadata" WHERE "key" LIKE 'population%';
+```
+
+---
+
 ## Further reading
 
 - [README.md](README.md) — overview, layer tables, references
