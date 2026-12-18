@@ -25,6 +25,18 @@ SynthGIS generates a complete, fictional city as a **GeoPackage** (`.gpkg`) or *
 
 ### 1. Install
 
+First install [uv](https://docs.astral.sh/uv/) if you don't have it:
+
+```bash
+# Linux / macOS
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Or via pipx (if available)
+pipx install uv
+```
+
+Then install SynthGIS:
+
 ```bash
 # Core install (geospatial + raster + H3 + ESDA + services deps)
 uv pip install -e .
@@ -38,7 +50,24 @@ synthgis version
 python tui.py --check   # TUI + CLI import check
 ```
 
-Or with conda/mamba: see the [User Guide §2](USERS_GUIDE.md#2-installation).
+Or with conda/mamba:
+
+```bash
+conda create -n synthgis python=3.11
+conda activate synthgis
+
+# Install GIS stack from conda-forge (pre-compiled binaries)
+conda install -c conda-forge \
+    geopandas shapely networkx momepy pyproj pyogrio \
+    numpy pandas pydantic pydantic-yaml typer rich \
+    sqlalchemy geoalchemy2 pyyaml \
+    libpysal scipy rasterio rioxarray xarray h3 \
+    fastapi uvicorn lxml
+
+# Install PySGN (pure Python) and SynthGIS
+pip install pysgn
+pip install -e ".[postgis]"
+```
 
 ### 2. Generate your first town
 
@@ -115,6 +144,14 @@ curl http://localhost:8000/stats
 # Coordinates must be in the town's projected CRS (feet for EPSG:2263 example):
 curl -X POST http://localhost:8000/route -H "Content-Type: application/json" \
   -d '{"origin": {"x": 950000, "y": 200000}, "destination": {"x": 1000000, "y": 250000}}'
+
+# Test isochrone
+curl -X POST http://localhost:8000/isochrone -H "Content-Type: application/json" \
+  -d '{"origin": {"x": 950000, "y": 200000}, "max_time_seconds": 300}'
+
+# Test LoST (XML)
+curl -X POST http://localhost:8001/lost/findService -H "Content-Type: application/xml" \
+  -d '<findService xmlns="urn:ietf:params:xml:ns:lost1"><serviceBoundary>urn:emergency:service:sos.psap</serviceBoundary><location><gml:Point xmlns:gml="http://www.opengis.net/gml"><gml:pos>40.7128 -74.0060</gml:pos></gml:Point></location></findService>'
 ```
 
 Endpoints: `/health`, `/stats`, `/route`, `/isochrone`, `/nearest`,
