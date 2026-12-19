@@ -161,6 +161,59 @@ synthgis generate -c /tmp/my_town.yaml -o output/my_town_s8.gpkg --seed 8
 synthgis generate -c /tmp/my_town.yaml -o output/my_town.gpkg --no-validate
 ```
 
+### Quick config customization
+
+For a fast first customization, edit only the fields that matter most in your copy of the spec:
+
+```yaml
+metadata:
+  name: "MyTown"
+  state: "XX"                   # Fictional state code — must stay fictional
+  nguid_domain: "myorg.example" # Your fictional domain
+
+crs:
+  projected: "EPSG:3857"        # metres — spacing_m now means metres
+  geographic: "EPSG:4326"
+
+extent:
+  minx: 0
+  maxx: 2000
+  miny: 0
+  maxy: 2000
+
+seed: 12345                     # Set for reproducibility
+
+street_hierarchy:
+  arterial:
+    spacing_m: 1000
+    road_class: "SH"
+    speed_mph: 45
+  # ... collector, local, cul_de_sac
+
+zoning:
+  residential:
+    proportion: 0.7
+    min_parcel_sqm: 500
+    # ... commercial, industrial, civic (proportions must sum to 1.0)
+
+addressing:
+  scheme: "grid_quadrant"
+  quadrant_origin: "center"
+  base_interval: 100
+  parity: "even_odd"
+
+operational:
+  psap_count: 1
+  fire_stations: 2
+  police_stations: 1
+  ems_stations: 2
+  hospitals: 1
+  response_zones_per_service: 4
+```
+
+Full reference for every field: §7 Configuration reference. Tuning advice for
+believable towns: [Realism Guide](REALISM_GUIDE.md).
+
 ### 3.3 Validate and inspect
 
 ```bash
@@ -626,28 +679,137 @@ stations = gpd.read_file("output/my_town.gpkg", layer="FireStationPoint")
 
 ### SynthCCD / custom loaders
 
+SynthGIS GeoPackage output is designed to be consumed directly by
+SynthCCD for incident simulation, dispatch modeling, and CAD testing.
+A minimal loader:
+
 ```python
 import geopandas as gpd
+from shapely.geometry import Point, LineString
+import networkx as nx
+import pickle
+
 
 class SynthGISLoader:
-    def __init__(self, gpkg_path: str):
-        self.gpkg = gpkg_path
+    """Loader for SynthGIS synthetic town data in SynthCCD."""
 
-    def road_network(self):
+    def __init__(self, gpkg_path: str, graph_pickle_path: str = None):
+        self.gpkg = gpkg_path
+        self.graph_pickle_path = graph_pickle_path
+        self._graph = None
+
+    def road_network(self) -> gpd.GeoDataFrame:
         return gpd.read_file(self.gpkg, layer="RoadCenterLine")
 
-    def address_points(self):
+    def address_points(self) -> gpd.GeoDataFrame:
         return gpd.read_file(self.gpkg, layer="SiteStructureAddressPoint")
 
-    def service_boundaries(self, service: str):
-        layer = {"psap": "PsapPolygon", "fire": "FirePolygon",
-                 "police": "PolicePolygon", "ems": "EmsPolygon"}[service]
+    def service_boundaries(self, service: str) -> gpd.GeoDataFrame:
+        layer = {
+            "psap": "PsapPolygon",
+            "fire": "FirePolygon",
+            "police": "PolicePolygon",
+            "ems": "EmsPolygon",
+            "provisioning": "ProvisioningPolygon",
+        }[service]
         return gpd.read_file(self.gpkg, layer=layer)
 
-    def stations(self, service: str):
-        layer = {"fire": "FireStationPoint", "police": "PoliceStationPoint",
-                 "ems": "EmsStationPoint", "hospital": "HospitalPoint"}[service]
+    def stations(self, service: str = None) -> gpd.GeoDataFrame:
+        layer = {
+            "fire": "FireStationPoint",
+            "police": "PoliceStationPoint",
+            "ems": "EmsStationPoint",
+            "hospital": "HospitalPoint",
+        }[service]
         return gpd.read_file(self.gpkg, layer=layer)
+
+    def zones(self, service: str) -> gpd.GeoDataFrame:
+        layer = {
+            "fire": "FireZonePolygon",
+            "police": "PoliceZonePolygon",
+            "ems": "EmsZonePolygon",
+        }[service]
+        return gpd.read_file(self.gpkg, layer=layer)
+
+    def run_cards(self, service: str) -> gpd.GeoDataFrame:
+        layer = {
+            "fire": "FireRunCard",
+            "police": "PoliceRunCard",
+            "ems": "EmsRunCard",
+        }[service]
+        return gpd.read_file(self.gpkg, layer=layer)
+
+    def route(self, from_pt: Point, to_pt: Point, weight: str = "travel_time") -> LineString:
+        if self._graph is None:
+            with open(self.graph_pickle_path, "rb") as f:
+                self._graph = pickle.load(f)["graph"]
+        origin_node = self._nearest_node(from_pt)
+        dest_node = self._nearest_node(to_pt)
+        try:
+            path = nx.shortest_path(self._graph, origin_node, dest_node, weight=weight)
+            return LineString(path)
+        except nx.NetworkXNoPath:
+            raise ValueError(f"No path found between {from_pt} and {to_pt}")
+
+    def _nearest_node(self, point: Point):
+        min_dist, nearest = float("inf"), None
+        for node in self._graph.nodes():
+            dist = (node[0] - point.x) ** 2 + (node[1] - point.y) ** 2
+            if dist < min_dist:
+                min_dist, nearest = dist, node
+        return nearest
+```
+
+#### Data exchange format (GeoPackage layers)
+
+| Layer | Geometry | Key fields | Use in SynthCCD |
+|---|---|---|---|
+| `RoadCenterLine` | LineString | NGUID, St_Name, FromAddr_L/R, ToAddr_L/R, Parity_L/R, SpeedLimit, RoadClass | Routing graph, address geocoding |
+| `SiteStructureAddressPoint` | Point | NGUID, AddNum, St_Name, PlaceType, Placement, Building, Floor, Unit | Incident location generation, address validation |
+| `PsapPolygon` | Polygon | NGUID, Name, ServiceURN, ServiceNum | PSAP dispatch boundary |
+| `FirePolygon` | Polygon | NGUID, Name, ServiceURN, ServiceNum | Fire response boundary |
+| `PolicePolygon` | Polygon | NGUID, Name, ServiceURN, ServiceNum | Police response boundary |
+| `EmsPolygon` | Polygon | NGUID, Name, ServiceURN, ServiceNum | EMS response boundary |
+| `FireStationPoint` | Point | NGUID, StationName, StationNum, ServiceType, Apparatus | Fire station locations, dispatch |
+| `PoliceStationPoint` | Point | NGUID, StationName, StationNum, ServiceType, Apparatus | Police station locations |
+| `EmsStationPoint` | Point | NGUID, StationName, StationNum, ServiceType, Apparatus | EMS station locations |
+| `HospitalPoint` | Point | NGUID, HospitalName, HospitalType, TraumaLevel, ED, Helipad | Hospital destinations |
+| `FireZonePolygon` | Polygon | NGUID, ZoneName, ZoneNum, StationID, ServiceType | Fire response zones |
+| `PoliceZonePolygon` | Polygon | NGUID, ZoneName, ZoneNum, StationID, ServiceType | Police response zones |
+| `EmsZonePolygon` | Polygon | NGUID, ZoneName, ZoneNum, StationID, ServiceType | EMS response zones |
+| `FireRunCard` | Polygonless | NGUID, ZoneID, AlarmLevel, Apparatus, StationID, Order | Fire dispatch rules |
+| `PoliceRunCard` | Polygonless | NGUID, ZoneID, AlarmLevel, Apparatus, StationID, Order | Police dispatch rules |
+| `EmsRunCard` | Polygonless | NGUID, ZoneID, AlarmLevel, Apparatus, StationID, Order | EMS dispatch rules |
+
+Empty layers are skipped at export, so a small town may have fewer layers.
+
+#### Example usage (incident generation)
+
+```python
+from synthccd.synthgis_loader import SynthGISLoader
+
+loader = SynthGISLoader("output/synthetic_town.gpkg", "output/routing_graph.pkl")
+
+# Pick a random address for the incident
+address_points = loader.address_points()
+incident = address_points.sample(n=1).iloc[0]
+location = incident.geometry
+
+# Dispatch: nearest fire station, its zone, route
+stations = loader.stations("fire")
+station = stations.iloc[(stations.geometry.distance(location)).argmin()]
+zone = loader.zones("fire")
+zone = zone[zone.geometry.contains(location)].iloc[0]
+route = loader.route(station.geometry, location, weight="travel_time")
+
+incident_record = {
+    "address_number": incident["AddNum"],
+    "street_name": incident["St_Name"],
+    "location": location,
+    "nearest_station": station["StationName"],
+    "response_zone": zone["ZoneName"],
+    "route_geometry": route,
+}
 ```
 
 For routing in-process, prefer the exported pickle or the routing
