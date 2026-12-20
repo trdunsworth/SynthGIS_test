@@ -27,6 +27,7 @@ statsmodels>=0.14
 scikit-learn>=1.5
 geopy>=2.4
 cartopy>=0.23
+openpyxl>=3.1
 fastapi>=0.110
 uvicorn>=0.29
 lxml>=4.9

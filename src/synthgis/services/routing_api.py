@@ -13,6 +13,7 @@ Uses NetworkX graph built from SynthGIS street network.
 from __future__ import annotations
 
 import pickle
+from enum import Enum
 from pathlib import Path
 from typing import List, Optional, Literal
 
@@ -23,7 +24,21 @@ import networkx as nx
 import geopandas as gpd
 
 from ..config import TownSpec
-from ..routing import build_routing_graph, shortest_path, drive_time_isochrone, compute_response_times
+from ..routing import (
+    build_routing_graph, 
+    shortest_path, 
+    drive_time_isochrone, 
+    compute_response_times,
+    TravelMode,
+    TravelProfile,
+    DEFAULT_PROFILES,
+)
+from ..routing.traffic import (
+    TrafficPattern,
+    TrafficProfile,
+    DEFAULT_TRAFFIC_PROFILES,
+    generate_traffic_scenario,
+)
 from ..export.geopackage import export_geopackage
 from ..streets.generator import StreetNetwork
 
@@ -38,9 +53,17 @@ class Coordinate(BaseModel):
         return Point(self.x, self.y)
 
 
+class TravelMode(str, Enum):
+    VEHICLE = "vehicle"
+    PEDESTRIAN = "pedestrian"
+    BICYCLE = "bicycle"
+    EMERGENCY = "emergency"
+
+
 class RouteRequest(BaseModel):
     origin: Coordinate
     destination: Coordinate
+    mode: TravelMode = TravelMode.VEHICLE
     weight: Literal["travel_time", "length"] = "travel_time"
 
 
@@ -50,11 +73,13 @@ class RouteResponse(BaseModel):
     time_seconds: float = Field(..., description="Total travel time in seconds")
     geometry: dict = Field(..., description="GeoJSON LineString geometry")
     weight_used: str
+    mode: TravelMode
 
 
 class IsochroneRequest(BaseModel):
     origin: Coordinate
     max_time_seconds: float = Field(..., description="Maximum travel time in seconds")
+    mode: TravelMode = TravelMode.VEHICLE
     weight: Literal["travel_time", "length"] = "travel_time"
 
 
@@ -63,11 +88,13 @@ class IsochroneResponse(BaseModel):
     geometry: dict = Field(..., description="GeoJSON Polygon (convex hull of reachable area)")
     max_time_seconds: float
     node_count: int
+    mode: TravelMode
 
 
 class NearestFacilityRequest(BaseModel):
     origin: Coordinate
     facility_type: Literal["fire", "police", "ems", "hospital", "all"] = "all"
+    mode: TravelMode = TravelMode.EMERGENCY
     max_results: int = 5
 
 
@@ -91,6 +118,33 @@ class NetworkStatsResponse(BaseModel):
     connected_components: int
     avg_degree: float
     is_connected: bool
+
+
+# ─── Traffic Simulation Models ────────────────────────────────────
+
+class TrafficPattern(str, Enum):
+    FREE_FLOW = "free_flow"
+    MORNING_PEAK = "morning_peak"
+    EVENING_PEAK = "evening_peak"
+    MIDDAY = "midday"
+    NIGHT = "night"
+    WEEKEND = "weekend"
+    INCIDENT = "incident"
+
+
+class TrafficScenarioRequest(BaseModel):
+    scenario: TrafficPattern = TrafficPattern.FREE_FLOW
+    hour: int = Field(8, ge=0, le=23)
+    day_type: Literal["weekday", "weekend"] = "weekday"
+    incident_edges: List[List[int]] = Field(default=[], description="List of [u, v, key] for incidents")
+
+
+class TrafficScenarioResponse(BaseModel):
+    scenario: str
+    hour: int
+    day_type: str
+    edges_updated: int
+    pattern: str
 
 
 # ─── Application State ────────────────────────────────────────────
@@ -260,7 +314,22 @@ def network_stats(service: RoutingService = Depends(get_service)):
 @app.post("/route", response_model=RouteResponse)
 def route(request: RouteRequest, service: RoutingService = Depends(get_service)):
     """Calculate shortest path between two points."""
-    result = shortest_path(service.graph, request.origin.to_point(), request.destination.to_point(), request.weight)
+    # Determine weight attribute based on mode
+    weight_attr = f"travel_time_{request.mode.value}"
+    
+    # Check if weight attribute exists on edges
+    sample_edge = next(iter(service.graph.edges(data=True)), None)
+    if sample_edge and weight_attr not in sample_edge[2]:
+        # Fallback to generic travel_time
+        weight_attr = "travel_time_vehicle"
+    
+    result = shortest_path(
+        service.graph, 
+        request.origin.to_point(), 
+        request.destination.to_point(), 
+        weight_attr,
+        mode=request.mode
+    )
     
     if result is None:
         raise HTTPException(status_code=404, detail="No path found between points")
@@ -277,16 +346,31 @@ def route(request: RouteRequest, service: RoutingService = Depends(get_service))
     return RouteResponse(
         path=coords,
         distance_m=distance,
-        time_seconds=cost if request.weight == "travel_time" else 0,
+        time_seconds=cost if "travel_time" in weight_attr else 0,
         geometry=mapping(line),
-        weight_used=request.weight,
+        weight_used=weight_attr,
+        mode=request.mode,
     )
 
 
 @app.post("/isochrone", response_model=IsochroneResponse)
 def isochrone(request: IsochroneRequest, service: RoutingService = Depends(get_service)):
     """Calculate drive-time isochrone (reachable area within time)."""
-    nodes = drive_time_isochrone(service.graph, request.origin.to_point(), request.max_time_seconds, request.weight)
+    # Determine weight attribute based on mode
+    weight_attr = f"travel_time_{request.mode.value}"
+    
+    # Check if weight attribute exists on edges
+    sample_edge = next(iter(service.graph.edges(data=True)), None)
+    if sample_edge and weight_attr not in sample_edge[2]:
+        weight_attr = "travel_time_vehicle"
+    
+    nodes = drive_time_isochrone(
+        service.graph, 
+        request.origin.to_point(), 
+        request.max_time_seconds, 
+        weight_attr,
+        mode=request.mode
+    )
     
     if not nodes:
         raise HTTPException(status_code=404, detail="No reachable nodes from origin")
@@ -311,6 +395,12 @@ def nearest_facility(request: NearestFacilityRequest, service: RoutingService = 
     """Find nearest emergency facilities to a point."""
     origin = request.origin.to_point()
     
+    # Determine weight attribute based on mode
+    weight_attr = f"travel_time_{request.mode.value}"
+    sample_edge = next(iter(service.graph.edges(data=True)), None)
+    if sample_edge and weight_attr not in sample_edge[2]:
+        weight_attr = "travel_time_vehicle"
+    
     # Determine which station layers to search
     layers_to_search = {}
     if request.facility_type == "all":
@@ -328,6 +418,10 @@ def nearest_facility(request: NearestFacilityRequest, service: RoutingService = 
     
     all_facilities = []
     
+    origin_node = service._nearest_node(origin)
+    if origin_node is None:
+        return NearestFacilityResponse(facilities=[])
+    
     for layer_name, gdf in layers_to_search.items():
         if len(gdf) == 0:
             continue
@@ -335,14 +429,18 @@ def nearest_facility(request: NearestFacilityRequest, service: RoutingService = 
         for _, facility in gdf.iterrows():
             # Calculate travel time
             try:
+                facility_node = service._nearest_node(facility.geometry)
+                if facility_node is None:
+                    continue
+                    
                 time_sec = nx.shortest_path_length(
                     service.graph,
-                    service._nearest_node(origin),
-                    service._nearest_node(facility.geometry),
-                    weight="travel_time"
+                    origin_node,
+                    facility_node,
+                    weight=weight_attr
                 )
                 distance = origin.distance(facility.geometry)
-            except (nx.NetworkXNoPath, AttributeError):
+            except (nx.NetworkXNoPath, AttributeError, TypeError):
                 # Fallback to straight-line
                 distance = origin.distance(facility.geometry)
                 time_sec = distance / 10  # Rough estimate
@@ -401,6 +499,77 @@ def load_pickle(
         return {"status": "loaded", "nodes": len(service.graph), "edges": service.graph.number_of_edges()}
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Failed to load pickle: {e}")
+
+
+# ─── Traffic Simulation Endpoints ──────────────────────────────────
+
+@app.post("/traffic/scenario", response_model=TrafficScenarioResponse)
+def apply_traffic_scenario(
+    request: TrafficScenarioRequest,
+    service: RoutingService = Depends(get_service),
+):
+    """Apply a traffic scenario to the routing graph."""
+    try:
+        from ..routing.traffic import generate_traffic_scenario, DEFAULT_TRAFFIC_PROFILES
+        updates = generate_traffic_scenario(
+            service.graph,
+            scenario=request.scenario.value,
+            traffic_profiles=DEFAULT_TRAFFIC_PROFILES,
+        )
+        
+        # Also apply hour-specific traffic if provided
+        if request.hour != 8 or request.day_type != "weekday":
+            from ..routing.traffic import simulate_traffic
+            incident_edges = [tuple(e) for e in request.incident_edges]
+            updates = simulate_traffic(
+                service.graph,
+                traffic_profiles=DEFAULT_TRAFFIC_PROFILES,
+                hour=request.hour,
+                day_type=request.day_type,
+                incident_edges=incident_edges,
+            )
+        
+        return TrafficScenarioResponse(
+            scenario=request.scenario.value,
+            hour=request.hour,
+            day_type=request.day_type,
+            edges_updated=len(updates),
+            pattern=request.scenario.value,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to apply traffic scenario: {e}")
+
+
+@app.get("/traffic/profiles")
+def get_traffic_profiles():
+    """Get available traffic profiles."""
+    from ..routing.traffic import DEFAULT_TRAFFIC_PROFILES
+    return {
+        road_class: {
+            "base_speed_mph": profile.base_speed_mph,
+            "capacity_vphpl": profile.capacity_vphpl,
+            "lanes": profile.lanes,
+            "patterns": profile.pattern_multipliers,
+        }
+        for road_class, profile in DEFAULT_TRAFFIC_PROFILES.items()
+    }
+
+
+@app.get("/modes")
+def get_travel_modes():
+    """Get available travel modes."""
+    from ..routing import TravelMode, DEFAULT_PROFILES
+    return {
+        mode.value: {
+            "max_speed_mph": profile.max_speed_mph,
+            "default_speed_mph": profile.default_speed_mph,
+            "allowed_road_classes": profile.allowed_road_classes,
+            "forbidden_road_classes": profile.forbidden_road_classes,
+            "turn_penalty_multiplier": profile.turn_penalty_multiplier,
+            "can_use_oneway_reverse": profile.can_use_oneway_reverse,
+        }
+        for mode, profile in DEFAULT_PROFILES.items()
+    }
 
 
 # ─── Internal Helpers ─────────────────────────────────────────────

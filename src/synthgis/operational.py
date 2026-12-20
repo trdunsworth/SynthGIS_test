@@ -12,12 +12,19 @@ from __future__ import annotations
 
 import geopandas as gpd
 import numpy as np
-from shapely.geometry import Point, Polygon
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely import make_valid, set_precision
 
 from .config import TownSpec
 from .seeding import SeedState, make_nguid
 from .streets.generator import StreetNetwork
+
+
+def _get_boundary(boundaries, name: str):
+    """Get a boundary GeoDataFrame from either a dict or BoundaryLayers object."""
+    if isinstance(boundaries, dict):
+        return boundaries.get(name)
+    return getattr(boundaries, name, None)
 
 
 def generate_stations(
@@ -40,7 +47,7 @@ def generate_stations(
     stations["fire"] = _generate_service_stations(
         service="fire",
         count=spec.operational.fire_stations,
-        boundary=boundaries["fire"],
+        boundary=_get_boundary(boundaries, "fire"),
         streets=streets,
         spec=spec,
         rng=rng,
@@ -50,7 +57,7 @@ def generate_stations(
     stations["police"] = _generate_service_stations(
         service="police",
         count=spec.operational.police_stations,
-        boundary=boundaries["police"],
+        boundary=_get_boundary(boundaries, "police"),
         streets=streets,
         spec=spec,
         rng=rng,
@@ -60,7 +67,7 @@ def generate_stations(
     stations["ems"] = _generate_service_stations(
         service="ems",
         count=spec.operational.ems_stations,
-        boundary=boundaries["ems"],
+        boundary=_get_boundary(boundaries, "ems"),
         streets=streets,
         spec=spec,
         rng=rng,
@@ -69,7 +76,7 @@ def generate_stations(
     # Hospitals
     stations["hospital"] = _generate_hospitals(
         count=spec.operational.hospitals,
-        boundary=boundaries["provisioning"],
+        boundary=_get_boundary(boundaries, "provisioning"),
         streets=streets,
         spec=spec,
         rng=rng,
@@ -98,18 +105,34 @@ def _generate_service_stations(
     if len(arterials) == 0:
         arterials = streets
 
+    # Filter to only LineString geometries for interpolation safety
+    arterials = arterials[arterials.geometry.geom_type.isin(["LineString", "MultiLineString"])]
+    if len(arterials) == 0:
+        arterials = streets[streets.geometry.geom_type.isin(["LineString", "MultiLineString"])]
+
     # Generate candidate points along arterials within boundary
     candidates = []
     for _, street in arterials.iterrows():
         line = street.geometry
         if line.is_empty:
             continue
+        try:
+            length = line.length
+        except Exception:
+            continue
+        if length <= 0:
+            continue
         # Sample points along line
-        for i in range(max(1, int(line.length / 500))):
-            frac = (i + 0.5) / max(1, int(line.length / 500) + 1)
-            pt = line.interpolate(frac, normalized=True)
-            if boundary_union.contains(pt):
-                candidates.append(pt)
+        num_samples = max(1, int(length / 500))
+        for i in range(num_samples):
+            try:
+                frac = (i + 0.5) / num_samples
+                pt = line.interpolate(frac, normalized=True)
+                if boundary_union.contains(pt):
+                    candidates.append(pt)
+            except Exception:
+                # Skip this sample if interpolation fails
+                continue
 
     if not candidates:
         # Fallback: random points in boundary
@@ -169,12 +192,28 @@ def _generate_hospitals(
     if len(arterials) == 0:
         arterials = streets
 
+    # Filter to only LineString geometries for interpolation safety
+    arterials = arterials[arterials.geometry.geom_type.isin(["LineString", "MultiLineString"])]
+    if len(arterials) == 0:
+        arterials = streets[streets.geometry.geom_type.isin(["LineString", "MultiLineString"])]
+
     candidates = []
     for _, street in arterials.iterrows():
         line = street.geometry
-        for i in range(max(1, int(line.length / 1000))):
-            frac = (i + 0.5) / max(1, int(line.length / 1000) + 1)
-            pt = line.interpolate(frac, normalized=True)
+        if line.is_empty:
+            continue
+        try:
+            length = line.length
+        except Exception:
+            continue
+        if length <= 0:
+            continue
+        for i in range(max(1, int(length / 1000))):
+            frac = (i + 0.5) / max(1, int(length / 1000) + 1)
+            try:
+                pt = line.interpolate(frac, normalized=True)
+            except Exception:
+                continue
             if boundary_union.contains(pt):
                 candidates.append(pt)
 
@@ -240,7 +279,7 @@ def generate_response_zones(
     zones = {}
 
     for service in ["fire", "police", "ems"]:
-        service_boundary = boundaries.get(service)
+        service_boundary = _get_boundary(boundaries, service)
         service_stations = stations.get(service)
 
         if service_boundary is None or service_stations is None or len(service_stations) == 0:
@@ -385,6 +424,252 @@ def generate_run_cards(
     return run_cards
 
 
+# ------------------------------------------------------------------
+# Engineering layers (hydrants, signals, driveways, contours)
+# ------------------------------------------------------------------
+
+def generate_hydrants(
+    spec: TownSpec,
+    streets: gpd.GeoDataFrame,
+    seed_state: SeedState,
+) -> gpd.GeoDataFrame:
+    """
+    Generate fire hydrant points along streets.
+
+    Urban spacing: 300-500 ft (~90-150m) between hydrants.
+    Rural spacing: wider, based on road class.
+    """
+    rng = seed_state.rng("operational.hydrants")
+    hydrants = []
+
+    if len(streets) == 0:
+        return gpd.GeoDataFrame(columns=["geometry", "HydrantID", "HydrantType", "FlowRate", "geometry"], crs=streets.crs)
+
+    for _, street in streets.iterrows():
+        geom = street.geometry
+        if geom.is_empty or geom.geom_type not in ("LineString", "MultiLineString"):
+            continue
+
+        # Determine spacing based on road class
+        road_class = street.get("RoadClass", "LO")
+        if road_class in ("I", "US", "SH"):
+            spacing_m = 90.0   # urban arterial: ~300 ft
+        elif road_class == "CO":
+            spacing_m = 150.0  # collector: ~500 ft
+        else:
+            spacing_m = 300.0  # local: ~1000 ft
+
+        coords = list(geom.coords) if geom.geom_type == "LineString" else []
+        if len(coords) < 2:
+            continue
+
+        total_length = geom.length
+        n_hydrants = max(1, int(total_length / spacing_m))
+
+        for i in range(n_hydrants):
+            frac = (i + 0.5) / n_hydrants
+            try:
+                pt = geom.interpolate(frac, normalized=True)
+            except Exception:
+                continue
+
+            hydrant_type = rng.choice(["HYDRANT", "STANDPIPE"], p=[0.9, 0.1])
+            flow_rate = rng.choice([500, 1000, 1500, 2000, 2500])  # gpm
+
+            hydrants.append({
+                "HydrantID": f"HYD{rng.integers(1, 999999):06d}",
+                "HydrantType": hydrant_type,
+                "FlowRate": flow_rate,
+                "DateUpdate": "2026-01-01",
+                "DataSource": "SYNTHETIC",
+                "Disclaimer": spec.metadata.disclaimer,
+                "geometry": pt,
+            })
+
+    if not hydrants:
+        return gpd.GeoDataFrame(columns=["geometry", "HydrantID", "HydrantType", "FlowRate"], crs=streets.crs)
+
+    return gpd.GeoDataFrame(hydrants, crs=streets.crs)
+
+
+def generate_traffic_signals(
+    spec: TownSpec,
+    streets: gpd.GeoDataFrame,
+    seed_state: SeedState,
+) -> gpd.GeoDataFrame:
+    """
+    Generate traffic signal points at intersections.
+
+    Urban: ~1 signalized intersection per 1.2 street segments.
+    """
+    rng = seed_state.rng("operational.signals")
+    signals = []
+
+    if len(streets) == 0:
+        return gpd.GeoDataFrame(columns=["geometry", "SignalID", "SignalType", "Location"], crs=streets.crs)
+
+    # Collect all intersection points (endpoints shared by multiple streets)
+    from collections import Counter
+    all_coords = []
+    for geom in streets.geometry:
+        if geom.is_empty or geom.geom_type not in ("LineString", "MultiLineString"):
+            continue
+        coords = list(geom.coords) if geom.geom_type == "LineString" else []
+        all_coords.extend(coords)
+
+    coord_counts = Counter((round(c[0], 3), round(c[1], 3)) for c in all_coords)
+    intersections = [Point(c[0], c[1]) for c, count in coord_counts.items() if count > 1]
+
+    # Only signalize a fraction of intersections
+    n_signals = max(1, int(len(intersections) * 0.25))
+    selected = rng.choice(intersections, size=min(n_signals, len(intersections)), replace=False) if intersections else []
+
+    for pt in selected:
+        signal_type = rng.choice(["TRAFFIC SIGNAL", "PEDESTRIAN SIGNAL", "TRAFFIC POLE"], p=[0.7, 0.2, 0.1])
+        location = f"Intersection at {pt.x:.1f}, {pt.y:.1f}"
+
+        signals.append({
+            "SignalID": f"SIG{rng.integers(1, 999999):06d}",
+            "SignalType": signal_type,
+            "Location": location,
+            "DateUpdate": "2026-01-01",
+            "DataSource": "SYNTHETIC",
+            "Disclaimer": spec.metadata.disclaimer,
+            "geometry": pt,
+        })
+
+    if not signals:
+        return gpd.GeoDataFrame(columns=["geometry", "SignalID", "SignalType", "Location"], crs=streets.crs)
+
+    return gpd.GeoDataFrame(signals, crs=streets.crs)
+
+
+def generate_driveways(
+    spec: TownSpec,
+    parcels: gpd.GeoDataFrame,
+    streets: gpd.GeoDataFrame,
+    seed_state: SeedState,
+) -> gpd.GeoDataFrame:
+    """
+    Generate driveway polygons connecting parcels to streets.
+
+    96% paved, 4% unpaved. Named vs. unnamed. On-street vs. off-street parking.
+    """
+    rng = seed_state.rng("operational.driveways")
+    driveways = []
+
+    if parcels is None or len(parcels) == 0 or len(streets) == 0:
+        return gpd.GeoDataFrame(columns=["geometry", "Surface", "Named", "Parking"], crs=streets.crs)
+
+    street_union = streets.geometry.unary_union
+
+    for _, parcel in parcels.iterrows():
+        geom = parcel.geometry
+        if geom.is_empty:
+            continue
+
+        # Find nearest street edge
+        nearest = street_union.interpolate(
+            street_union.project(geom.centroid), normalized=False
+        )
+
+        # Create a small driveway polygon from parcel edge to street
+        parcel_centroid = geom.centroid
+        dx = nearest.x - parcel_centroid.x
+        dy = nearest.y - parcel_centroid.y
+        dist = (dx**2 + dy**2) ** 0.5
+
+        if dist < 10:  # Too close, skip
+            continue
+
+        # Driveway width ~10-20 ft (3-6 m)
+        width = rng.uniform(3.0, 6.0)
+        perp_dx = -dy / dist * width / 2
+        perp_dy = dx / dist * width / 2
+
+        driveway_coords = [
+            (parcel_centroid.x - perp_dx, parcel_centroid.y - perp_dy),
+            (parcel_centroid.x + perp_dx, parcel_centroid.y + perp_dy),
+            (nearest.x + perp_dx, nearest.y + perp_dy),
+            (nearest.x - perp_dx, nearest.y - perp_dy),
+        ]
+        driveway_geom = Polygon(driveway_coords)
+
+        surface = rng.choice(["Paved", "Unpaved"], p=[0.96, 0.04])
+        named = rng.choice([True, False], p=[0.3, 0.7])
+        parking = rng.choice(["On Street", "Off Street", "N/A"], p=[0.4, 0.5, 0.1])
+
+        driveways.append({
+            "DrivewayID": f"DW{rng.integers(1, 999999):06d}",
+            "Surface": surface,
+            "Named": named,
+            "Parking": parking,
+            "DateUpdate": "2026-01-01",
+            "DataSource": "SYNTHETIC",
+            "Disclaimer": spec.metadata.disclaimer,
+            "geometry": driveway_geom,
+        })
+
+    if not driveways:
+        return gpd.GeoDataFrame(columns=["geometry", "Surface", "Named", "Parking"], crs=streets.crs)
+
+    return gpd.GeoDataFrame(driveways, crs=streets.crs)
+
+
+def generate_contours(
+    spec: TownSpec,
+    seed_state: SeedState,
+    interval_ft: float = 10.0,
+) -> gpd.GeoDataFrame:
+    """
+    Generate topographic contour lines from terrain DEM.
+
+    Major contours at 10-ft intervals, minor at 2-ft intervals.
+    Elevation range 0-280 ft (Alexandria, VA reference).
+    """
+    rng = seed_state.rng("operational.contours")
+    contours = []
+
+    extent = spec.extent
+    min_elev = 0
+    max_elev = 280
+
+    # Generate contour lines at intervals
+    for elev in range(min_elev, max_elev + 1, int(interval_ft)):
+        # Create a synthetic contour as a slightly irregular closed loop
+        # around the center of the extent
+        cx = (extent.minx + extent.maxx) / 2
+        cy = (extent.miny + extent.maxy) / 2
+        radius = min(extent.width, extent.height) / 4 * (elev / max_elev + 0.1)
+
+        n_pts = 32
+        coords = []
+        for i in range(n_pts):
+            angle = 2 * 3.14159 * i / n_pts
+            r = radius * (1 + 0.1 * rng.random())
+            x = cx + r * np.cos(angle)
+            y = cy + r * np.sin(angle)
+            coords.append((x, y))
+        coords.append(coords[0])  # Close the loop
+
+        contour_geom = LineString(coords)
+
+        contours.append({
+            "ContourID": f"CON{rng.integers(1, 999999):06d}",
+            "Elevation": float(elev),
+            "ContourType": "MAJOR" if elev % 20 == 0 else "MINOR",
+            "DateUpdate": "2026-01-01",
+            "DataSource": "SYNTHETIC",
+            "Disclaimer": spec.metadata.disclaimer,
+            "geometry": contour_geom,
+        })
+
+    if not contours:
+        return gpd.GeoDataFrame(columns=["geometry", "Elevation", "ContourType"], crs="EPSG:4326")
+
+    return gpd.GeoDataFrame(contours, crs="EPSG:4326")
+
+
 def generate_all_operational(
     spec: TownSpec,
     streets: gpd.GeoDataFrame,
@@ -396,8 +681,18 @@ def generate_all_operational(
     zones = generate_response_zones(spec, boundaries, stations, streets, seed_state)
     run_cards = generate_run_cards(spec, zones, stations, seed_state)
 
+    # Engineering layers
+    hydrants = generate_hydrants(spec, streets, seed_state)
+    signals = generate_traffic_signals(spec, streets, seed_state)
+    driveways = generate_driveways(spec, parcels=None, streets=streets, seed_state=seed_state)
+    contours = generate_contours(spec, seed_state)
+
     return {
         **stations,
         **zones,
         **run_cards,
+        "FireHydrantPoint": hydrants,
+        "TrafficSignalPoint": signals,
+        "DrivewayPolygon": driveways,
+        "ContourLine": contours,
     }

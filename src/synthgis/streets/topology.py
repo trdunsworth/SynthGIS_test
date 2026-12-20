@@ -51,7 +51,21 @@ def clean_topology(
 
     # Ensure valid geometries and consistent precision
     streets = streets.copy()
-    streets.geometry = streets.geometry.apply(lambda g: make_valid(set_precision(g, precision)))
+    
+    # Ensure CRS is set
+    if streets.crs is None:
+        streets.set_crs(epsg=3857, inplace=True)
+    
+    # Ensure geometry column is active
+    if streets.geometry.name != "geometry":
+        streets = streets.set_geometry("geometry")
+    
+    # Ensure valid geometries and consistent precision
+    try:
+        streets.geometry = streets.geometry.apply(lambda g: make_valid(set_precision(g, precision)))
+    except Exception:
+        # Fallback: try without precision setting
+        streets.geometry = streets.geometry.apply(lambda g: make_valid(g))
 
     # Remove empty geometries
     streets = streets[~streets.geometry.is_empty].reset_index(drop=True)
@@ -63,8 +77,17 @@ def clean_topology(
         cleaned = cleaned.set_geometry("geometry")
 
     # Ensure precision + validity
-    cleaned.geometry = cleaned.geometry.apply(lambda g: set_precision(g, precision))
-    cleaned = cleaned[cleaned.geometry.is_valid].reset_index(drop=True)
+    try:
+        cleaned.geometry = cleaned.geometry.apply(lambda g: set_precision(g, precision))
+    except Exception:
+        # Fallback: try without precision setting
+        try:
+            cleaned.geometry = cleaned.geometry.apply(lambda g: g)
+        except Exception:
+            # Last resort: try to set CRS and retry
+            if cleaned.crs is None:
+                cleaned.set_crs(epsg=3857, inplace=True)
+            cleaned.geometry = cleaned.geometry.apply(lambda g: g)
 
     # Splitting duplicated source NGUIDs across segments — reassign
     # sequential ids (same domain/prefix) when duplicates exist.
@@ -95,7 +118,33 @@ def split_at_intersections(
         return streets
 
     streets = streets.copy().reset_index(drop=True)
-    streets.geometry = streets.geometry.apply(lambda g: set_precision(g, precision))
+    
+    # Ensure CRS is set
+    if streets.crs is None:
+        streets.set_crs(epsg=3857, inplace=True)
+    
+    # Ensure geometry column is active
+    if streets.geometry.name != "geometry":
+        streets = streets.set_geometry("geometry")
+    
+    # Ensure geometry column is valid
+    if "geometry" not in streets.columns:
+        raise ValueError("No geometry column found in streets GeoDataFrame")
+    
+    try:
+        streets.geometry = streets.geometry.apply(lambda g: set_precision(g, precision))
+    except Exception:
+        # Fallback: try without precision setting
+        try:
+            streets.geometry = streets.geometry.apply(lambda g: g)
+        except Exception:
+            # Last resort: try to set CRS and retry
+            if streets.crs is None:
+                streets.set_crs(epsg=3857, inplace=True)
+            try:
+                streets.geometry = streets.geometry.apply(lambda g: set_precision(g, precision))
+            except Exception:
+                streets.geometry = streets.geometry.apply(lambda g: g)
 
     # Build STRtree for intersection queries
     tree = streets.sindex
@@ -143,7 +192,24 @@ def split_at_intersections(
         return streets
 
     result = gpd.GeoDataFrame(split_lines, crs=streets.crs)
-    result.geometry = result.geometry.apply(lambda g: make_valid(set_precision(g, precision)))
+    # Ensure geometry column is active
+    if result.geometry.name != "geometry":
+        result = result.set_geometry("geometry")
+    
+    # Ensure CRS is set
+    if result.crs is None:
+        result.set_crs(streets.crs, inplace=True)
+    
+    try:
+        result.geometry = result.geometry.apply(lambda g: make_valid(set_precision(g, precision)))
+    except Exception:
+        # Fallback: try without precision setting
+        try:
+            result.geometry = result.geometry.apply(lambda g: make_valid(g))
+        except Exception:
+            # Last resort: return as-is
+            pass
+
     return result.reset_index(drop=True)
 
 

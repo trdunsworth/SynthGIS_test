@@ -9,13 +9,14 @@ from __future__ import annotations
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import geopandas as gpd
 import pyogrio
 
 from ..config import TownSpec
 from ..seeding import SeedState
+from ..versioning import TownVersion, create_version_metadata
 
 
 # NENA layer order (required first, then strongly recommended, then recommended)
@@ -63,6 +64,11 @@ NENA_LAYER_ORDER = [
     "FireZoneH3Polygon",
     "PoliceZoneH3Polygon",
     "EmsZoneH3Polygon",
+    # Engineering layers (terrain & CAD/Dispatch)
+    "FireHydrantPoint",
+    "TrafficSignalPoint",
+    "DrivewayPolygon",
+    "ContourLine",
 ]
 
 
@@ -70,12 +76,14 @@ class GeoPackageExporter:
     """Exports SynthGIS layers to GeoPackage."""
 
     def __init__(self, spec: TownSpec, seed_state: SeedState,
-                 metadata_extra: dict[str, Any] | None = None):
+                 metadata_extra: dict[str, Any] | None = None,
+                 version: Optional[TownVersion] = None):
         self.spec = spec
         self.seed_state = seed_state
         # Extra key/value facts merged into the metadata layer (e.g.
         # demographics estimates computed during generation).
         self.metadata_extra = dict(metadata_extra or {})
+        self.version = version
 
     def export(self, layers: dict[str, gpd.GeoDataFrame], output_path: str | Path) -> Path:
         """
@@ -125,13 +133,17 @@ class GeoPackageExporter:
         # Write metadata table
         self._write_metadata_table(output_path, metadata)
 
+        # Write version table if version provided
+        if self.version:
+            self._write_version_table(output_path, self.version)
+
         return output_path
 
     def _build_metadata(self, layers: dict[str, gpd.GeoDataFrame]) -> dict[str, Any]:
         """Build metadata dictionary for the GeoPackage."""
         feature_counts = {name: len(gdf) for name, gdf in layers.items()}
 
-        return {
+        metadata = {
             "standard": "NENA-STA-006.3-2026",
             "standard_version": "3.0",
             "generator": "SynthGIS",
@@ -159,6 +171,12 @@ class GeoPackageExporter:
             **self.metadata_extra,
         }
 
+        # Add version metadata if version provided
+        if self.version:
+            metadata.update(create_version_metadata(self.version))
+
+        return metadata
+
     def _write_metadata_table(self, gpkg_path: Path, metadata: dict[str, Any]) -> None:
         """Write metadata as a non-spatial table in the GeoPackage."""
         # Create a simple key-value table
@@ -175,6 +193,65 @@ class GeoPackageExporter:
             append=True,
         )
 
+    def _write_version_table(self, gpkg_path: Path, version) -> None:
+        """Write version and changelog as non-spatial tables in the GeoPackage."""
+        # Version table
+        version_gdf = gpd.GeoDataFrame({
+            "key": ["version", "base_version", "tags", "changelog_count"],
+            "value": [
+                version.version,
+                version.base_version or "",
+                json.dumps(version.tags),
+                str(len(version.changelog)),
+            ],
+        }, geometry=None, crs=None)
+
+        pyogrio.write_dataframe(
+            version_gdf,
+            gpkg_path,
+            layer="version",
+            driver="GPKG",
+            append=True,
+        )
+
+        # Changelog table
+        if version.changelog:
+            changelog_gdf = gpd.GeoDataFrame({
+                "id": [e.id for e in version.changelog],
+                "timestamp": [e.timestamp for e in version.changelog],
+                "version": [e.version for e in version.changelog],
+                "change_type": [e.change_type.value for e in version.changelog],
+                "category": [e.category.value for e in version.changelog],
+                "description": [e.description for e in version.changelog],
+                "details": [json.dumps(e.details) for e in version.changelog],
+                "author": [e.author for e in version.changelog],
+                "layer_affected": [e.layer_affected or "" for e in version.changelog],
+                "feature_count_delta": [e.feature_count_delta for e in version.changelog],
+            }, geometry=None, crs=None)
+
+            pyogrio.write_dataframe(
+                changelog_gdf,
+                gpkg_path,
+                layer="changelog",
+                driver="GPKG",
+                append=True,
+            )
+
+            # Tags table
+            if version.tags:
+                tags_gdf = gpd.GeoDataFrame({
+                    "tag_name": list(version.tags.keys()),
+                    "version": list(version.tags.values()),
+                }, geometry=None, crs=None)
+
+                pyogrio.write_dataframe(
+                    tags_gdf,
+                    gpkg_path,
+                    layer="tags",
+                    driver="GPKG",
+                    append=True,
+                )
+
 
 def export_geopackage(
     layers: dict[str, gpd.GeoDataFrame],
@@ -182,7 +259,8 @@ def export_geopackage(
     seed_state: SeedState,
     output_path: str | Path,
     metadata_extra: dict[str, Any] | None = None,
+    version = None,
 ) -> Path:
     """Convenience function to export to GeoPackage."""
-    exporter = GeoPackageExporter(spec, seed_state, metadata_extra=metadata_extra)
+    exporter = GeoPackageExporter(spec, seed_state, metadata_extra=metadata_extra, version=version)
     return exporter.export(layers, output_path)

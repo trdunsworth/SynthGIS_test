@@ -53,6 +53,10 @@ class SeedState:
         "validation",
         "features.generate",
         "demographics.calibrate",
+        "operational.hydrants",
+        "operational.signals",
+        "operational.driveways",
+        "operational.contours",
     )
 
     @classmethod

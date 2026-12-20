@@ -1,0 +1,75 @@
+name: synthgis-ci
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  # Core Python
+  - python=3.11
+  - pip
+
+  # Core geo stack (conda binaries for speed)
+  - numpy
+  - scipy
+  - pandas
+  - shapely
+  - geopandas
+  - pyproj
+  - fiona
+  - gdal
+  - rasterio
+  - affine
+
+  # Graph & topology
+  - networkx
+  - libpysal
+  - esda
+  - spreg
+
+  # Visualization
+  - matplotlib
+  - seaborn
+  - cartopy
+
+  # ML stack
+  - scikit-learn
+  - xgboost
+  - statsmodels
+
+  # Morphology
+  - momepy
+
+  # 3D / export
+  - py3dtiles
+  - cjio
+
+  # OSM
+  - osmnx
+
+  # Notebook execution
+  - jupyter
+  - nbconvert
+  - ipykernel
+
+  # Testing
+  - pytest
+  - pytest-cov
+  - pytest-mock
+
+  # CLI / config
+  - pyyaml
+  - click
+  - tqdm
+
+  # Build / publish
+  - build
+  - twine
+
+  # Lint / type check (via pip)
+  - pip:
+      - ruff==0.4.0
+      - mypy==1.9.0
+      - types-requests
+      - types-PyYAML
+      - mkdocs
+      - mkdocs-material
+      - mkdocstrings[python]

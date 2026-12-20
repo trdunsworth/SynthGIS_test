@@ -25,7 +25,10 @@ from shapely import make_valid, set_precision
 import momepy
 from pysgn import geo_watts_strogatz_network
 
-from ..config import TownSpec, StreetHierarchyConfig, RoadClass
+from ..config import (
+    TownSpec, StreetHierarchyConfig, RoadClass, Classification, SurfaceType,
+    SegmentType,
+)
 from ..seeding import SeedState, make_nguid
 from .naming import StreetNameGenerator
 from .topology import clean_topology
@@ -325,6 +328,85 @@ class StreetNetworkGenerator:
         self._street_counter += 1
         street_id = self._street_counter
 
+        # Map RoadClass to NENA Classification
+        rc = config.road_class
+        if rc in (RoadClass.INTERSTATE, RoadClass.US_HIGHWAY, RoadClass.STATE_HIGHWAY):
+            classification = Classification.PRIMARY.value
+        elif rc == RoadClass.COUNTY:
+            classification = Classification.SECONDARY.value
+        elif rc == RoadClass.LOCAL:
+            classification = Classification.TERTIARY.value
+        else:
+            classification = Classification.UNIMPROVED.value
+
+        # Surface type by road class
+        if rc in (RoadClass.INTERSTATE, RoadClass.US_HIGHWAY, RoadClass.STATE_HIGHWAY, RoadClass.COUNTY):
+            surface = SurfaceType.ASPHALT.value
+        elif rc == RoadClass.LOCAL:
+            surface = SurfaceType.ASPHALT.value if rng.random() < 0.6 else SurfaceType.GRAVEL.value
+        else:
+            surface = rng.choice([SurfaceType.GRAVEL.value, SurfaceType.DIRT.value])
+
+        # One-way directionality by road class
+        if rc in (RoadClass.INTERSTATE, RoadClass.US_HIGHWAY):
+            one_way = "B"  # divided highways are two-way
+        elif rc in (RoadClass.STATE_HIGHWAY, RoadClass.COUNTY):
+            one_way = rng.choice(["B", "FT", "TF"], p=[0.8, 0.1, 0.1])
+        else:
+            one_way = rng.choice(["B", "FT", "TF"], p=[0.9, 0.05, 0.05])
+
+        # Segment type by road class
+        if rc == RoadClass.INTERSTATE:
+            segment_type = SegmentType.INTERSTATE.value
+        elif rc in (RoadClass.US_HIGHWAY, RoadClass.STATE_HIGHWAY):
+            segment_type = rng.choice([
+                SegmentType.OTHER_CENTERLINE.value,
+                SegmentType.BRIDGE_OVERPASS.value,
+            ], p=[0.9, 0.1])
+        elif rc == RoadClass.COUNTY:
+            segment_type = rng.choice([
+                SegmentType.OTHER_CENTERLINE.value,
+                SegmentType.DRIVEWAY.value,
+            ], p=[0.95, 0.05])
+        else:
+            segment_type = SegmentType.OTHER_CENTERLINE.value
+
+        # Route numbers by road class
+        fed_route = None
+        state_route = None
+        county_route = None
+        if rc == RoadClass.INTERSTATE:
+            fed_route = f"I-{rng.integers(1, 999):02d}"
+        elif rc == RoadClass.US_HIGHWAY:
+            fed_route = f"US-{rng.integers(1, 999):03d}"
+        elif rc == RoadClass.STATE_HIGHWAY:
+            state_route = f"SH-{rng.integers(1, 999):03d}"
+        elif rc == RoadClass.COUNTY:
+            county_route = f"CR-{rng.integers(1, 999):03d}"
+
+        # Municipality left/right (can straddle boundaries)
+        muni_left = self.spec.metadata.municipality
+        muni_right = self.spec.metadata.municipality
+        if rc in (RoadClass.COUNTY, RoadClass.STATE_HIGHWAY) and rng.random() < 0.3:
+            muni_right = f"{self.spec.metadata.municipality}_E"
+
+        # Road ownership/maintenance
+        if rc in (RoadClass.INTERSTATE, RoadClass.US_HIGHWAY):
+            owned_by = "State DOT"
+            maint_by = "State DOT"
+        elif rc == RoadClass.STATE_HIGHWAY:
+            owned_by = "State"
+            maint_by = "State"
+        elif rc == RoadClass.COUNTY:
+            owned_by = "County"
+            maint_by = "County"
+        else:
+            owned_by = "Municipal"
+            maint_by = "Municipal"
+
+        # Segment length in meters
+        length_m = round(float(geometry.length), 2)
+
         return {
             "NGUID": make_nguid(self.domain, "rcl", street_id),
             "St_PreMod": name_parts.get("St_PreMod"),
@@ -336,10 +418,21 @@ class StreetNetworkGenerator:
             "St_PosDir": name_parts.get("St_PosDir"),
             "St_PosMod": name_parts.get("St_PosMod"),
             "RoadClass": config.road_class.value,
+            "Classification": classification,
+            "Surface": surface,
+            "SegmentType": segment_type,
+            "FedRoute": fed_route,
+            "StateRoute": state_route,
+            "CountyRoute": county_route,
+            "MuniLeft": muni_left,
+            "MuniRight": muni_right,
+            "OwnedBy": owned_by,
+            "MaintBy": maint_by,
+            "LengthM": length_m,
             "SpeedLimit": config.speed_mph,
             "Lanes": config.lanes,
             "Divided": config.divided,
-            "OneWay": "B",
+            "OneWay": one_way,
             "State": self.spec.metadata.state,
             "County": self.spec.metadata.county,
             "Inc_Muni": self.spec.metadata.municipality,

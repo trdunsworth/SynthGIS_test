@@ -6,6 +6,8 @@ src/synthgis/address_points.py
 src/synthgis/boundaries.py
 src/synthgis/cli.py
 src/synthgis/config.py
+src/synthgis/demographics.py
+src/synthgis/features.py
 src/synthgis/geocoding.py
 src/synthgis/h3_index.py
 src/synthgis/operational.py
@@ -25,12 +27,15 @@ src/synthgis/buildings/building_3d.py
 src/synthgis/buildings/footprints.py
 src/synthgis/buildings/subaddress.py
 src/synthgis/export/__init__.py
+src/synthgis/export/cityjson.py
 src/synthgis/export/geopackage.py
 src/synthgis/export/postgis.py
 src/synthgis/parcels/__init__.py
 src/synthgis/parcels/subdivision.py
 src/synthgis/parcels/tessellation.py
 src/synthgis/parcels/zoning.py
+src/synthgis/reference_data/__init__.py
+src/synthgis/reference_data/download.py
 src/synthgis/services/__init__.py
 src/synthgis/services/lost_service.py
 src/synthgis/services/routing_api.py
@@ -50,6 +55,9 @@ tests/test_address_points.py
 tests/test_boundaries.py
 tests/test_cli.py
 tests/test_config.py
+tests/test_demographics.py
+tests/test_features_mixed_population.py
+tests/test_fixes_wiring.py
 tests/test_geocoding.py
 tests/test_h3_index.py
 tests/test_lost_service_direct.py

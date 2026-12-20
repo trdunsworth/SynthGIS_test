@@ -144,5 +144,11 @@ Thumbs.db
 # Raw and processed downloaded datasets live here; see src/synthgis/reference_data/README.md
 src/synthgis/reference_data/*/raw/
 src/synthgis/reference_data/*/processed/
+src/synthgis/reference_data/*/*.gpkg
+src/synthgis/reference_data/*/*.geojson
+src/synthgis/reference_data/*/*.shp
+src/synthgis/reference_data/*/*.dbf
+src/synthgis/reference_data/*/*.shx
+src/synthgis/reference_data/*/*.prj
 # Shared download cache (large OSM state extracts, etc.)
 src/synthgis/reference_data/_cache/

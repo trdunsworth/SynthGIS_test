@@ -1,0 +1,76 @@
+# SynthGIS .dockerignore
+# Exclude files not needed for Docker build
+
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+.coverage
+.tox
+.mypy_cache
+.ruff_cache
+
+# Virtual environments
+venv/
+env/
+.env
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Data (large files)
+*.gpkg
+*.geojson
+*.shp
+*.dbf
+*.shx
+*.prj
+*.tif
+*.tiff
+data/
+src/synthgis/reference_data/
+
+# Notebooks (outputs stripped by nbstripout, but exclude anyway)
+notebooks/*.ipynb
+notebooks/.ipynb_checkpoints/
+
+# Logs
+*.log
+
+# Build artifacts
+dist/
+build/
+*.egg-info
+
+# CI
+.github/
+ci/
+
+# Docs
+site/
+docs/_build/
+
+# Test outputs
+validation_reports/
+calibration_outputs/
+calibration_models/
+town_configs/
+synthetic_outputs/
+osm_cache/
+
+# Docker
+Dockerfile*
+docker-compose*.yml

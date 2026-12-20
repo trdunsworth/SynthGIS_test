@@ -3,7 +3,7 @@
 **City:** Coffeyville, Kansas
 **County:** Montgomery County, KS (FIPS 20125)
 **Bounding box (lon/lat):** (-95.65, 37.0, -95.58, 37.08)
-**Fetched:** 2026-12-18 20:35:26 UTC
+**Fetched:** 2026-12-19 03:09:03 UTC
 
 ## Source material
 

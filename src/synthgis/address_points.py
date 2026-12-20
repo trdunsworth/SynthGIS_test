@@ -15,7 +15,7 @@ import numpy as np
 from shapely.geometry import Point, LineString
 from shapely import line_interpolate_point, make_valid, set_precision
 
-from .config import TownSpec
+from .config import TownSpec, SiteClass, UnitType, AddressStatus, PlaceName, EsnPsapMsagConfig
 from .streets.addressing import (
     interpolate_address_point,
     generate_address_points_for_segment,
@@ -255,29 +255,78 @@ def _make_ssap_record(
     rng: np.random.Generator,
 ) -> dict:
     """Create a SiteStructureAddressPoint record."""
+    # Determine unit type from sub-address
+    unit_type = None
+    if sub.unit:
+        unit_type = rng.choice([UnitType.APT.value, UnitType.STE.value, UnitType.LOT.value,
+                                UnitType.BLDG.value, UnitType.UNIT.value])
+    elif sub.floor:
+        unit_type = UnitType.FLR.value
+    elif sub.seat:
+        unit_type = UnitType.SEAT.value
+    elif sub.room:
+        unit_type = UnitType.RM.value
+
+    # Determine site class based on place type / building
+    site_class = rng.choice([
+        SiteClass.RESIDENTIAL.value, SiteClass.BUILDING_GENERAL.value,
+        SiteClass.COMMERCIAL.value, SiteClass.MEDICAL.value,
+        SiteClass.GOVERNMENT.value, SiteClass.EDUCATION.value,
+    ], p=[0.4, 0.2, 0.15, 0.1, 0.08, 0.07])
+
+    # Elevation in US survey feet (placeholder; would come from DEM in terrain-aware mode)
+    elevation = float(rng.uniform(100, 2000))
+
+    # Assign place name (municipality/unincorporated community)
+    place_name = rng.choice([pn.value for pn in PlaceName], p=[0.4, 0.05, 0.05, 0.08, 0.05, 0.05, 0.05, 0.03, 0.04, 0.04, 0.04, 0.03, 0.03, 0.06])
+
+    # ESN/PSAP/MSAG for 9-1-1 routing
+    esn_cfg = spec.esn_psap_msag
+    esn = rng.choice(esn_cfg.esn_list)
+    psap_num = rng.integers(1, esn_cfg.psap_count + 1)
+    msag_community = rng.choice(esn_cfg.msag_communities)
+
+    # Full street name for CLDXF
+    st_pre_dir = street_row.get("St_PreDir")
+    st_name = street_row.get("St_Name")
+    st_pos_typ = street_row.get("St_PosTyp")
+    st_pos_dir = street_row.get("St_PosDir")
+    full_name_parts = [p for p in [st_pre_dir, st_name, st_pos_typ, st_pos_dir] if p]
+    full_name = " ".join(full_name_parts)
+
     return {
         "NGUID": make_nguid(spec.metadata.nguid_domain, "ssap", rng.integers(1_000_000)),
         "AddNum": addr_num,
         "AddNumSuf": None,
-        "St_PreDir": street_row.get("St_PreDir"),
+        "St_PreDir": st_pre_dir,
         "St_PreTyp": street_row.get("St_PreTyp"),
-        "St_Name": street_row.get("St_Name"),
-        "St_PosTyp": street_row.get("St_PosTyp"),
-        "St_PosDir": street_row.get("St_PosDir"),
+        "St_Name": st_name,
+        "St_PosTyp": st_pos_typ,
+        "St_PosDir": st_pos_dir,
+        "FullName": full_name,
         "SiteName": building.get("SiteName") if "SiteName" in building else None,
         "Building": sub.building,
         "Floor": sub.floor,
         "Unit": sub.unit,
+        "UnitType": unit_type,
         "Room": sub.room,
         "Seat": sub.seat,
         "PlaceType": sub.place_type,
         "Placement": sub.placement,
+        "SiteClass": site_class,
+        "PlaceName": place_name,
+        "Elev": round(elevation, 2),
+        "Z": round(elevation * 0.3048, 2),
+        "Status": AddressStatus.CURRENT.value,
+        "FacilityID": f"SAP{rng.integers(1, 999999):06d}@{spec.metadata.county.lower()}.{spec.metadata.state.lower()}.gov",
         "State": spec.metadata.state,
         "County": spec.metadata.county,
         "Inc_Muni": spec.metadata.municipality,
-        "Uninc_Comm": None,
+        "Uninc_Comm": place_name if place_name != PlaceName.SUPPLY.value else None,
         "PostCode": _assign_postcode(geometry, spec, rng),
-        "ESN": _assign_esn(geometry, spec, rng),
+        "ESN": esn,
+        "PSAP": f"PSAP{psap_num:02d}",
+        "MSAGCO": msag_community,
         "DateUpdate": "2026-01-01",
         "DataSource": "SYNTHETIC",
         "Disclaimer": spec.metadata.disclaimer,

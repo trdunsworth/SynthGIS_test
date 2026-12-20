@@ -17,7 +17,15 @@ import rasterio
 import rasterstats
 import rioxarray as rxr
 import xarray as xr
-from shapely.geometry import Point, box
+from shapely.geometry import LineString, Point, box, MultiLineString
+from shapely.ops import unary_union, linemerge
+from shapely import make_valid
+
+try:
+    import h5netcdf
+    H5NETCDF_AVAILABLE = True
+except ImportError:  # pragma: no cover
+    H5NETCDF_AVAILABLE = False
 
 from .config import TownSpec
 
@@ -175,6 +183,421 @@ class TerrainModel:
                 pass
 
         return streets
+
+    # ------------------------------------------------------------------
+    # Flow accumulation & hydrology
+    # ------------------------------------------------------------------
+
+    def flow_accumulation(self) -> xr.DataArray:
+        """
+        Compute D8 flow accumulation from the DEM.
+
+        Uses a simple D8 single-direction flow algorithm: each cell
+        flows to its steepest downslope neighbor. Accumulation counts
+        upstream contributing cells.
+
+        Returns:
+            xarray DataArray with flow accumulation values (cell count).
+        """
+        elevation = self.dem.values[0].astype(np.float64)
+        transform = self.dem.rio.transform()
+        rows, cols = elevation.shape
+
+        # D8 neighbor offsets (row, col)
+        d8_dr = np.array([-1, -1, 0, 1, 1, 1, 0, -1], dtype=int)
+        d8_dc = np.array([0, 1, 1, 1, 0, -1, -1, -1], dtype=int)
+
+        pixel_width = transform.a
+        pixel_height = abs(transform.e)
+
+        flow_dir = np.full((rows, cols), -1, dtype=int)
+
+        for r in range(rows):
+            for c in range(cols):
+                elev_center = elevation[r, c]
+                if np.isnan(elev_center):
+                    continue
+
+                best_drop = -np.inf
+                best_dir = -1
+
+                for d in range(8):
+                    nr = r + d8_dr[d]
+                    nc = c + d8_dc[d]
+                    if not (0 <= nr < rows and 0 <= nc < cols):
+                        continue
+                    elev_n = elevation[nr, nc]
+                    if np.isnan(elev_n):
+                        continue
+
+                    dist = pixel_width if d % 2 == 0 else np.sqrt(2) * pixel_width
+                    drop = (elev_center - elev_n) / dist
+                    if drop > best_drop:
+                        best_drop = drop
+                        best_dir = d
+
+                flow_dir[r, c] = best_dir
+
+        accumulation = np.ones((rows, cols), dtype=np.float64)
+
+        flat_idx = np.argsort(elevation.flatten())[::-1]
+        for idx in flat_idx:
+            r = idx // cols
+            c = idx % cols
+            if np.isnan(elevation[r, c]):
+                continue
+            d = flow_dir[r, c]
+            if d < 0:
+                continue
+            nr = r + d8_dr[d]
+            nc = c + d8_dc[d]
+            if 0 <= nr < rows and 0 <= nc < cols and not np.isnan(elevation[nr, nc]):
+                accumulation[nr, nc] += accumulation[r, c]
+
+        flow_acc_da = xr.DataArray(
+            accumulation,
+            dims=self.dem.dims[1:],
+            coords={k: v for k, v in self.dem.coords.items() if k != "band"},
+            name="flow_accumulation",
+        )
+        return flow_acc_da
+
+    def derive_streams(
+        self,
+        threshold: int | None = None,
+    ) -> gpd.GeoDataFrame:
+        """
+        Derive stream network from flow accumulation threshold.
+
+        Cells with flow accumulation >= threshold are classified as
+        stream cells. Adjacent stream cells are merged into line
+        features.
+
+        Args:
+            threshold: Minimum flow accumulation to classify as stream.
+                Defaults to spec.terrain.flow_accum_threshold or 1000.
+
+        Returns:
+            GeoDataFrame of stream line features with 'accumulation'
+            attribute.
+        """
+        if threshold is None:
+            terrain_cfg = getattr(self.spec, "terrain", None) if self.spec else None
+            threshold = (
+                getattr(terrain_cfg, "flow_accum_threshold", 1000)
+                if terrain_cfg is not None
+                else 1000
+            )
+
+        flow_acc = self.flow_accumulation().values
+        elevation = self.dem.values[0]
+        transform = self.dem.rio.transform()
+        rows, cols = flow_acc.shape
+
+        stream_mask = flow_acc >= threshold
+
+        lines = []
+        visited = np.zeros((rows, cols), dtype=bool)
+        d8_dr = np.array([-1, -1, 0, 1, 1, 1, 0, -1], dtype=int)
+        d8_dc = np.array([0, 1, 1, 1, 0, -1, -1, -1], dtype=int)
+
+        for r in range(rows):
+            for c in range(cols):
+                if not stream_mask[r, c] or visited[r, c]:
+                    continue
+
+                component = []
+                stack = [(r, c)]
+                visited[r, c] = True
+                while stack:
+                    cr, cc = stack.pop()
+                    component.append((cr, cc))
+                    for d in range(8):
+                        nr = cr + d8_dr[d]
+                        nc = cc + d8_dc[d]
+                        if (
+                            0 <= nr < rows
+                            and 0 <= nc < cols
+                            and stream_mask[nr, nc]
+                            and not visited[nr, nc]
+                        ):
+                            visited[nr, nc] = True
+                            stack.append((nr, nc))
+
+                comp_set = set(component)
+                for (cr, cc) in component:
+                    for d in range(8):
+                        nr = cr + d8_dr[d]
+                        nc = cc + d8_dc[d]
+                        if (nr, nc) in comp_set:
+                            p1 = (
+                                transform.c + (cc + 0.5) * transform.a,
+                                transform.f + (cr + 0.5) * transform.e,
+                            )
+                            p2 = (
+                                transform.c + (nc + 0.5) * transform.a,
+                                transform.f + (nr + 0.5) * transform.e,
+                            )
+                            lines.append(LineString([p1, p2]))
+
+        if not lines:
+            return gpd.GeoDataFrame(
+                columns=["geometry", "accumulation"],
+                crs=self.crs,
+            )
+
+        merged = linemerge(unary_union(lines))
+        if hasattr(merged, "geoms"):
+            geoms = list(merged.geoms)
+        else:
+            geoms = [merged]
+
+        gdf = gpd.GeoDataFrame(
+            {"geometry": geoms},
+            crs=self.crs,
+        )
+        return gdf
+
+    # ------------------------------------------------------------------
+    # Ridge / valley detection
+    # ------------------------------------------------------------------
+
+    def detect_ridges_valleys(
+        self,
+        window: int = 3,
+    ) -> tuple[xr.DataArray, xr.DataArray]:
+        """
+        Detect ridge and valley cells from the DEM.
+
+        Uses curvature-based detection: ridges have positive profile
+        curvature (convex), valleys have negative profile curvature
+        (concave).
+
+        Args:
+            window: Window size (cells) for curvature computation.
+
+        Returns:
+            (ridges, valleys) as boolean xarray DataArrays.
+        """
+        elevation = self.dem.values[0].astype(np.float64)
+        rows, cols = elevation.shape
+
+        pad = window // 2
+        elev_padded = np.pad(elevation, pad, mode="edge")
+        curvature = np.zeros_like(elevation)
+
+        for r in range(rows):
+            for c in range(cols):
+                window_vals = elev_padded[r : r + 2 * pad + 1, c : c + 2 * pad + 1]
+                center = window_vals[pad, pad]
+                neighbor_mean = (
+                    np.mean(window_vals) - center / (window_vals.size - 1)
+                )
+                curvature[r, c] = neighbor_mean - center
+
+        ridges = curvature > 0
+        valleys = curvature < 0
+
+        ridge_da = xr.DataArray(
+            ridges,
+            dims=self.dem.dims[1:],
+            coords={k: v for k, v in self.dem.coords.items() if k != "band"},
+            name="ridges",
+        )
+        valley_da = xr.DataArray(
+            valleys,
+            dims=self.dem.dims[1:],
+            coords={k: v for k, v in self.dem.coords.items() if k != "band"},
+            name="valleys",
+        )
+        return ridge_da, valley_da
+
+    # ------------------------------------------------------------------
+    # Terrain-informed zoning suitability
+    # ------------------------------------------------------------------
+
+    def zoning_suitability(
+        self,
+        zones: gpd.GeoDataFrame,
+        slope_threshold_deg: float | None = None,
+    ) -> gpd.GeoDataFrame:
+        """
+        Compute terrain-informed zoning suitability for each zone.
+
+        Adds columns: slope_suitability (0-1), aspect_suitability (0-1),
+        overall_suitability (0-1).
+
+        Args:
+            zones: GeoDataFrame of zones/parcels.
+            slope_threshold_deg: Max slope for full suitability.
+                Defaults to spec.terrain.slope_threshold_deg or 15.0.
+
+        Returns:
+            GeoDataFrame with suitability columns added.
+        """
+        if slope_threshold_deg is None:
+            terrain_cfg = getattr(self.spec, "terrain", None) if self.spec else None
+            slope_threshold_deg = (
+                getattr(terrain_cfg, "slope_threshold_deg", 15.0)
+                if terrain_cfg is not None
+                else 15.0
+            )
+
+        slope_da, aspect_da = self.slope_aspect()
+        zones = self.zonal_stats(zones, stats=["mean", "max"])
+
+        zones_copy = zones.copy()
+
+        if "dem_mean" in zones_copy.columns:
+            mean_slope = zones_copy["dem_mean"].fillna(0)
+        else:
+            mean_slope = 0.0
+
+        slope_suitability = np.clip(
+            1.0 - (mean_slope / max(slope_threshold_deg, 0.1)), 0.0, 1.0
+        )
+
+        if "dem_mean" in zones_copy.columns:
+            mean_aspect = zones_copy.get("dem_mean", 180).fillna(180)
+            aspect_suitability = 0.5 + 0.5 * np.cos(np.radians(mean_aspect - 180))
+            aspect_suitability = np.clip(aspect_suitability, 0.0, 1.0)
+        else:
+            aspect_suitability = 0.5
+
+        zones_copy["slope_suitability"] = slope_suitability
+        zones_copy["aspect_suitability"] = aspect_suitability
+        zones_copy["overall_suitability"] = slope_suitability * 0.7 + aspect_suitability * 0.3
+
+        return zones_copy
+
+    # ------------------------------------------------------------------
+    # Building base elevation from DEM
+    # ------------------------------------------------------------------
+
+    def building_base_elevations(
+        self,
+        buildings: gpd.GeoDataFrame,
+    ) -> gpd.GeoDataFrame:
+        """
+        Assign base ground elevation to buildings from the DEM.
+
+        Samples the DEM at each building centroid and adds a
+        'ground_elevation' column (meters above the DEM vertical datum).
+
+        Args:
+            buildings: GeoDataFrame of building footprints.
+
+        Returns:
+            GeoDataFrame with 'ground_elevation' column added.
+        """
+        elevation = self.dem.values[0]
+        transform = self.dem.rio.transform()
+
+        buildings = buildings.copy()
+        elevations = []
+
+        for _, b in buildings.iterrows():
+            centroid = b.geometry.centroid
+            try:
+                col = int((centroid.x - transform.c) / transform.a)
+                row = int((centroid.y - transform.f) / transform.e)
+                elev_val = float(elevation[row, col])
+                elevations.append(elev_val if not np.isnan(elev_val) else 0.0)
+            except (IndexError, ValueError):
+                elevations.append(0.0)
+
+        buildings["ground_elevation"] = elevations
+        return buildings
+
+    # ------------------------------------------------------------------
+    # h5netcdf / NetCDF DEM loading
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def load_netcdf_dem(
+        nc_path: str | Path,
+        variable: str = "elevation",
+        target_crs: Optional[str] = None,
+    ) -> xr.DataArray:
+        """
+        Load a DEM from a NetCDF file using h5netcdf/xarray.
+
+        Args:
+            nc_path: Path to NetCDF file.
+            variable: Name of the elevation variable.
+            target_crs: Optional target CRS for reprojection.
+
+        Returns:
+            xarray DataArray with elevation data.
+        """
+        if not H5NETCDF_AVAILABLE:
+            raise ImportError(
+                "h5netcdf is required for NetCDF DEM loading. "
+                "Install with: pip install h5netcdf"
+            )
+
+        ds = xr.open_dataset(nc_path, engine="h5netcdf")
+        elev = ds[variable]
+
+        if target_crs is not None:
+            elev = elev.rio.write_crs(target_crs)
+            elev = elev.rio.reproject(target_crs)
+
+        return elev
+
+    # ------------------------------------------------------------------
+    # Raster band export
+    # ------------------------------------------------------------------
+
+    def export_raster_bands(
+        self,
+        output_path: str | Path,
+        band_names: list[str] | None = None,
+    ) -> None:
+        """
+        Export DEM derivatives as GeoTIFF raster bands.
+
+        Args:
+            output_path: Output GeoTIFF path.
+            band_names: List of bands to export.
+                Defaults to ["elevation", "slope", "aspect"].
+        """
+        if band_names is None:
+            band_names = ["elevation", "slope", "aspect"]
+
+        elevation = self.dem.values[0]
+        slope_da, aspect_da = self.slope_aspect()
+        slope = slope_da.values
+        aspect = aspect_da.values
+
+        bands = []
+        for name in band_names:
+            if name == "elevation":
+                bands.append(elevation)
+            elif name == "slope":
+                bands.append(slope)
+            elif name == "aspect":
+                bands.append(aspect)
+            else:
+                raise ValueError(f"Unknown band: {name}")
+
+        stack = np.stack(bands, axis=0)
+        transform = self.dem.rio.transform()
+        crs = self.dem.rio.crs
+
+        with rasterio.open(
+            output_path,
+            "w",
+            driver="GTiff",
+            height=stack.shape[1],
+            width=stack.shape[2],
+            count=len(bands),
+            dtype=stack.dtype,
+            crs=crs,
+            transform=transform,
+        ) as dst:
+            for i, band in enumerate(stack, 1):
+                dst.write(band, i)
 
     def to_geopackage(
         self, output_path: str | Path, layer_name: str = "dem"

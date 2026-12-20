@@ -18,7 +18,7 @@ import numpy as np
 from shapely.geometry import LineString, Point
 from shapely import line_interpolate_point, line_locate_point
 
-from ..config import TownSpec, AddressingConfig
+from ..config import TownSpec, AddressingConfig, SiteClass, UnitType, AddressStatus, PlaceName, EsnPsapMsagConfig
 from ..seeding import SeedState
 
 
@@ -373,16 +373,29 @@ def _make_address_point_record(
         "Building": building,
         "Floor": floor,
         "Unit": unit,
+        "UnitType": rng.choice([UnitType.APT.value, UnitType.STE.value, UnitType.LOT.value,
+                                UnitType.BLDG.value, UnitType.UNIT.value]) if unit else None,
         "Room": room,
         "Seat": seat,
         "PlaceType": place_type,
         "Placement": placement,
+        "SiteClass": rng.choice([
+            SiteClass.RESIDENTIAL.value, SiteClass.BUILDING_GENERAL.value,
+            SiteClass.COMMERCIAL.value, SiteClass.MEDICAL.value,
+            SiteClass.GOVERNMENT.value, SiteClass.EDUCATION.value,
+        ], p=[0.4, 0.2, 0.15, 0.1, 0.08, 0.07]),
+        "Elev": round(float(rng.uniform(100, 2000)), 2),
+        "Z": round(float(rng.uniform(100, 2000) * 0.3048), 2),
+        "Status": AddressStatus.CURRENT.value,
+        "FacilityID": f"SAP{rng.integers(1, 999999):06d}@{spec.metadata.county.lower()}.{spec.metadata.state.lower()}.gov",
         "State": spec.metadata.state,
         "County": spec.metadata.county,
         "Inc_Muni": spec.metadata.municipality,
         "Uninc_Comm": None,
         "PostCode": _assign_postcode(geometry, spec, rng),
         "ESN": _assign_esn(geometry, spec, rng),
+        "PSAP": f"PSAP{rng.integers(1, spec.esn_psap_msag.psap_count + 1):02d}",
+        "MSAGCO": rng.choice(spec.esn_psap_msag.msag_communities),
         "DateUpdate": "2026-01-01",
         "DataSource": "SYNTHETIC",
         "Disclaimer": spec.metadata.disclaimer,

@@ -80,6 +80,8 @@ class City:
         fips: str,
         bbox: tuple[float, float, float, float],  # minx, miny, maxx, maxy (lon/lat)
         sources: list[dict],
+        manual_only: bool = False,
+        dir_name: str = None,  # Override directory name if different from key
     ):
         self.key = key
         self.name = name
@@ -87,13 +89,171 @@ class City:
         self.fips = fips
         self.bbox = bbox
         self.sources = sources
+        self.manual_only = manual_only
+        self._dir_name = dir_name or key
 
     @property
     def dir(self) -> Path:
-        return REFERENCE_DATA_DIR / self.key
+        return REFERENCE_DATA_DIR / self._dir_name
 
 
 CITIES: dict[str, City] = {
+    "coffeyville": City(
+        key="coffeyville",
+        name="Coffeyville, Kansas",
+        county="Montgomery County, KS",
+        fips="20125",
+        bbox=(-95.65, 37.00, -95.58, 37.08),
+        sources=[
+            {
+                "id": "ng911-address-points",
+                "name": "Kansas NG911 Address Points",
+                "url_template": NG911_MAPSERVER
+                + "/0/query?where=1=1&geometry={minx},{miny},{maxx},{maxy}"
+                + "&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&f=geojson",
+                "filename": "ng911_address_points.geojson",
+                "layer": "Address Points (layer 0)",
+                "license": "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)",
+                "notes": "Statewide service; clipped to Coffeyville bounding box.",
+            },
+            {
+                "id": "ng911-road-centerlines",
+                "name": "Kansas NG911 Road Centerlines",
+                "url_template": NG911_MAPSERVER
+                + "/1/query?where=1=1&geometry={minx},{miny},{maxx},{maxy}"
+                + "&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&f=geojson",
+                "filename": "ng911_road_centerlines.geojson",
+                "layer": "Road Centerline (layer 1)",
+                "license": "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)",
+                "notes": "Statewide service; clipped to Coffeyville bounding box.",
+            },
+            {
+                "id": "tiger-roads",
+                "name": "US Census TIGER/Line All Roads (Montgomery County, KS)",
+                "url_template": TIGER_BASE + "TIGER{year}/EDGES/tl_{year}_20125_edges.zip",
+                "filename": "tl_edges_montgomery_ks.zip",
+                "layer": "All Lines / roads (county-based)",
+                "license": "Public domain (US Government)",
+                "notes": "Includes address ranges, not individual address points.",
+            },
+            {
+                "id": "osm-kansas",
+                "name": "OpenStreetMap Kansas extract (Geofabrik)",
+                "url_template": GEOFABRIK_KANSAS_PBF,
+                "filename": "kansas-latest.osm.pbf",
+                "layer": "Statewide OSM (roads, buildings, boundaries)",
+                "license": "Open Database License (ODbL) 1.0 — attribution + share-alike",
+                "notes": "Shared across cities; downloaded once. Clip to Coffeyville bbox afterward.",
+            },
+        ],
+    ),
+    "lawrence": City(
+        key="lawrence",
+        name="Lawrence, Kansas (+ Douglas County)",
+        county="Douglas County, KS",
+        fips="20045",
+        bbox=(-95.30, 38.90, -95.15, 39.05),
+        sources=[
+            {
+                "id": "ng911-address-points",
+                "name": "Kansas NG911 Address Points",
+                "url_template": NG911_MAPSERVER
+                + "/0/query?where=1=1&geometry={minx},{miny},{maxx},{maxy}"
+                + "&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&f=geojson",
+                "filename": "ng911_address_points.geojson",
+                "layer": "Address Points (layer 0)",
+                "license": "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)",
+                "notes": "Statewide service; clipped to Lawrence bounding box.",
+            },
+            {
+                "id": "ng911-road-centerlines",
+                "name": "Kansas NG911 Road Centerlines",
+                "url_template": NG911_MAPSERVER
+                + "/1/query?where=1=1&geometry={minx},{miny},{maxx},{maxy}"
+                + "&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&f=geojson",
+                "filename": "ng911_road_centerlines.geojson",
+                "layer": "Road Centerline (layer 1)",
+                "license": "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)",
+                "notes": "Statewide service; clipped to Lawrence bounding box.",
+            },
+            {
+                "id": "tiger-roads",
+                "name": "US Census TIGER/Line All Roads (Douglas County, KS)",
+                "url_template": TIGER_BASE + "TIGER{year}/EDGES/tl_{year}_20045_edges.zip",
+                "filename": "tl_edges_douglas_ks.zip",
+                "layer": "All Lines / roads (county-based)",
+                "license": "Public domain (US Government)",
+                "notes": "Includes address ranges, not individual address points.",
+            },
+            {
+                "id": "osm-kansas",
+                "name": "OpenStreetMap Kansas extract (Geofabrik)",
+                "url_template": GEOFABRIK_KANSAS_PBF,
+                "filename": "kansas-latest.osm.pbf",
+                "layer": "Statewide OSM (roads, buildings, boundaries)",
+                "license": "Open Database License (ODbL) 1.0 — attribution + share-alike",
+                "notes": "Shared across cities; downloaded once. Clip to Lawrence bbox afterward.",
+            },
+        ],
+    ),
+    "alexandria": City(
+        key="alexandria",
+        name="Alexandria, Virginia",
+        county="Alexandria City, VA",
+        fips="51510",
+        bbox=(-77.144, 38.785, -77.037, 38.845),
+        manual_only=True,
+        sources=[
+            {
+                "id": "alexandria-open-data",
+                "name": "City of Alexandria Open Data Portal",
+                "url_template": "https://alexandria.opendatasoft.com/",
+                "filename": "MANUAL_DOWNLOAD_REQUIRED",
+                "layer": "Transport_Streets, Address_Points, RealEstate_Parcels, Hydrants, Traffic_Signals, Driveways, Contours, Police_Beats, Police_Reporting_Districts, School_Boundary, City_Boundary",
+                "license": "Public Domain (CC0)",
+                "notes": "All 11 layers manually downloaded from https://alexandria.opendatasoft.com/; stored as GeoJSON in reference_data/alexandria/. Licensed CC0 (Public Domain).",
+            },
+        ],
+    ),
+    "essex_va": City(
+        key="essex_va",
+        name="Essex County, Virginia",
+        county="Essex County, VA",
+        fips="51057",
+        bbox=(-77.0, 37.8, -76.7, 38.0),
+        manual_only=True,
+        sources=[
+            {
+                "id": "essex-county-gis",
+                "name": "Essex County GIS / Virginia Open Data",
+                "url_template": "https://www.essexcountyva.gov/gis/",
+                "filename": "MANUAL_DOWNLOAD_REQUIRED",
+                "layer": "RoadCenterline, SiteAddressPoint",
+                "license": "Public Domain (VA Government)",
+                "notes": "RoadCenterline (2,853 segments) and SiteAddressPoint (7,439 points) manually downloaded from Essex County GIS / Virginia Open Data Portal. CRS: EPSG:2284 (NAD83 Virginia South ftUS).",
+            },
+        ],
+    ),
+    "kansas": City(
+        key="kansas",
+        name="Kansas Statewide NG911",
+        county="All 105 counties",
+        fips="20",
+        bbox=(-102.05, 37.0, -94.6, 40.0),
+        manual_only=True,
+        dir_name="Kansas",  # Actual directory name is capitalized
+        sources=[
+            {
+                "id": "kansas-ng911",
+                "name": "Kansas NG911 GIS Data Portal",
+                "url_template": "https://kansasng911.org/gis-data/",
+                "filename": "MANUAL_DOWNLOAD_REQUIRED",
+                "layer": "RoadCenterline_NG911_GCS, AddressPoints_NG911_ALL_GCS",
+                "license": "Public Domain (State of Kansas)",
+                "notes": "Full statewide NG911 dataset: 392,663 road segments, 1,035,861 address points. Manually downloaded from Kansas NG911 GIS Data Portal. CRS: EPSG:3857 (Web Mercator).",
+            },
+        ],
+    ),
     "coffeyville": City(
         key="coffeyville",
         name="Coffeyville, Kansas",
@@ -304,10 +464,81 @@ def write_sources_md(city: City, fetched: list[dict]) -> None:
 
 
 def fetch_city(city: City, skip_osm: bool = False) -> list[dict]:
-    """Download all sources for a city. Returns provenance records."""
+    """Download all sources for a city. Returns provenance records.
+    
+    For manual_only cities, skips download but still writes SOURCES.md
+    based on existing files in the directory.
+    """
     city.dir.mkdir(parents=True, exist_ok=True)
     raw_dir = city.dir / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
+
+    # Handle manual-only cities (data already downloaded manually)
+    if city.manual_only:
+        print(f"  [manual] {city.name} — data already downloaded manually")
+        fetched = []
+        # Scan existing files in the city directory
+        for ext in (".gpkg", ".geojson", ".shp", ".zip", ".pbf"):
+            for file_path in city.dir.glob(f"*{ext}"):
+                if file_path.is_file():
+                    # For manual cities, use the first source as the base
+                    # and override layer/filename per file
+                    base_src = city.sources[0] if city.sources else {
+                        "name": "Unknown source",
+                        "layer": "Unknown",
+                        "license": "Unknown",
+                        "notes": "Manual download",
+                        "url_template": "",
+                    }
+                    
+                    # Try to determine layer from filename
+                    layer = base_src.get("layer", "Unknown")
+                    fname_lower = file_path.name.lower()
+                    
+                    # Map common file patterns to layers
+                    layer_map = {
+                        "transport_streets": "Transport_Streets",
+                        "address_points": "Address_Points",
+                        "realestate_parcels": "RealEstate_Parcels",
+                        "hydrants": "Hydrants",
+                        "traffic_signals": "Traffic_Signals",
+                        "driveways": "Driveways",
+                        "contours": "Contours",
+                        "police_beats": "Police_Beats",
+                        "police_reporting_districts": "Police_Reporting_Districts",
+                        "school_boundary": "School_Boundary",
+                        "boundary": "City_Boundary",
+                        "roadcenterline": "RoadCenterline",
+                        "siteaddresspoint": "SiteAddressPoint",
+                        "addresspoints": "Address_Points",
+                        "roadcenterlines": "RoadCenterline",
+                        # Kansas NG911 patterns
+                        "roadcenterline_ng911_gcs": "RoadCenterline_NG911_GCS",
+                        "addresspoints_ng911_all_gcs": "AddressPoints_NG911_ALL_GCS",
+                        # Essex VA patterns
+                        "roadcenterlines": "RoadCenterline",
+                        "addresses": "SiteAddressPoint",
+                    }
+                    
+                    for key, layer_name in layer_map.items():
+                        if key in file_path.name.lower():
+                            layer = layer_name
+                            break
+                    
+                    fetched.append({
+                        "name": base_src["name"],
+                        "filename": file_path.name,
+                        "layer": layer,
+                        "license": base_src["license"],
+                        "notes": f"Part of {base_src['name']} manual download",
+                        "url": base_src["url_template"],
+                        "sha256": sha256(file_path),
+                        "size": file_path.stat().st_size,
+                    })
+        
+        write_sources_md(city, fetched)
+        print(f"  wrote {city.dir / 'SOURCES.md'} (from existing files)")
+        return fetched
 
     minx, miny, maxx, maxy = city.bbox
     fetched: list[dict] = []

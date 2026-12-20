@@ -1,0 +1,336 @@
+name: SynthGIS CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  schedule:
+    # Weekly run to catch dependency drift
+    - cron: '0 6 * * 1'
+
+env:
+  PYTHON_VERSION: '3.11'
+  # Use micromamba for faster conda installs
+  MICROMAMBA_VERSION: '1.5.8'
+
+jobs:
+  # ------------------------------------------------------------
+  # Lint & Type Check (fast, runs first)
+  # ------------------------------------------------------------
+  lint:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install lint dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff==0.4.0 mypy==1.9.0 types-requests types-PyYAML
+
+      - name: Run ruff (lint + format check)
+        run: |
+          ruff check src/ tests/ --output-format=github
+          ruff format --check src/ tests/
+
+      - name: Run mypy (type check)
+        run: |
+          mypy src/synthgis --ignore-missing-imports --show-error-codes
+
+  # ------------------------------------------------------------
+  # Unit Tests (with minimal dependencies)
+  # ------------------------------------------------------------
+  test-unit:
+    name: Unit Tests (Minimal)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: lint
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest pytest-cov pytest-mock
+
+      - name: Install package in editable mode (minimal)
+        run: |
+          pip install -e . --no-deps
+          # Install only core runtime deps for unit tests
+          pip install numpy shapely geopandas pyproj fiona
+
+      - name: Run unit tests
+        run: |
+          pytest tests/unit -v --cov=synthgis --cov-report=xml --cov-report=term-missing -x
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        with:
+          files: ./coverage.xml
+          flags: unit
+          fail_ci_if_error: false
+
+  # ------------------------------------------------------------
+  # Integration Tests (full geo stack with conda/micromamba)
+  # ------------------------------------------------------------
+  test-integration:
+    name: Integration Tests (Full Geo Stack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: lint
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up micromamba
+        uses: mamba-org/setup-micromamba@v1
+        with:
+          micromamba-version: ${{ env.MICROMAMBA_VERSION }}
+          environment-file: ci/environment.yml
+          cache-environment: true
+          post-cleanup: 'all'
+
+      - name: Install package in editable mode
+        shell: bash -el {0}
+        run: |
+          pip install -e . --no-deps
+
+      - name: Run integration tests
+        shell: bash -el {0}
+        run: |
+          pytest tests/integration -v --cov=synthgis --cov-report=xml --cov-report=term-missing -x
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        with:
+          files: ./coverage.xml
+          flags: integration
+          fail_ci_if_error: false
+
+  # ------------------------------------------------------------
+  # Notebook Execution Test
+  # ------------------------------------------------------------
+  test-notebooks:
+    name: Notebook Execution
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: test-integration
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up micromamba
+        uses: mamba-org/setup-micromamba@v1
+        with:
+          micromamba-version: ${{ env.MICROMAMBA_VERSION }}
+          environment-file: ci/environment.yml
+          cache-environment: true
+          post-cleanup: 'all'
+
+      - name: Install package and notebook deps
+        shell: bash -el {0}
+        run: |
+          pip install -e . --no-deps
+          pip install jupyter nbconvert ipykernel
+
+      - name: Execute notebooks
+        shell: bash -el {0}
+        run: |
+          cd notebooks
+          for nb in *.ipynb; do
+            echo "Executing $nb..."
+            jupyter nbconvert --to notebook --execute --ExecutePreprocessor.timeout=300 --output /dev/null "$nb"
+          done
+
+  # ------------------------------------------------------------
+  # CLI Smoke Test
+  # ------------------------------------------------------------
+  cli-smoke:
+    name: CLI Smoke Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: test-integration
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up micromamba
+        uses: mamba-org/setup-micromamba@v1
+        with:
+          micromamba-version: ${{ env.MICROMAMBA_VERSION }}
+          environment-file: ci/environment.yml
+          cache-environment: true
+          post-cleanup: 'all'
+
+      - name: Install package
+        shell: bash -el {0}
+        run: |
+          pip install -e . --no-deps
+
+      - name: Run CLI help
+        shell: bash -el {0}
+        run: |
+          synthgis --help
+          synthgis generate --help
+          synthgis validate --help
+
+      - name: Quick generation test (tiny)
+        shell: bash -el {0}
+        run: |
+          synthgis generate --type rural_small --segments 100 --addresses 200 --output /tmp/test_town.gpkg --quiet
+          test -f /tmp/test_town.gpkg
+          echo "Generation test passed"
+
+      - name: Validate output
+        shell: bash -el {0}
+        run: |
+          synthgis validate --input /tmp/test_town.gpkg --quiet
+          echo "Validation test passed"
+
+  # ------------------------------------------------------------
+  # Build & Publish (on tags only)
+  # ------------------------------------------------------------
+  build-publish:
+    name: Build & Publish to PyPI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [test-unit, test-integration, test-notebooks, cli-smoke]
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      id-token: write  # For trusted publishing
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip build twine
+
+      - name: Build package
+        run: |
+          python -m build
+
+      - name: Check distribution
+        run: |
+          twine check dist/*
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          skip-existing: true
+
+  # ------------------------------------------------------------
+  # Docker Build Test
+  # ------------------------------------------------------------
+  docker-test:
+    name: Docker Build Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: test-integration
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: false
+          load: true
+          tags: synthgis:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Test Docker image
+        run: |
+          docker run --rm synthgis:test synthgis --help
+          docker run --rm -v /tmp:/data synthgis:test synthgis generate --type rural_small --segments 50 --addresses 100 --output /data/docker_test.gpkg --quiet
+          test -f /tmp/docker_test.gpkg
+          echo "Docker test passed"
+
+  # ------------------------------------------------------------
+  # Dependency Security Scan
+  # ------------------------------------------------------------
+  security-scan:
+    name: Dependency Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install safety
+        run: |
+          pip install safety
+
+      - name: Run safety check
+        run: |
+          safety check --json --output safety-report.json || true
+
+      - name: Upload safety report
+        uses: actions/upload-artifact@v4
+        with:
+          name: safety-report
+          path: safety-report.json
+          retention-days: 30
+
+  # ------------------------------------------------------------
+  # Documentation Build Check
+  # ------------------------------------------------------------
+  docs-build:
+    name: Documentation Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install docs dependencies
+        run: |
+          pip install mkdocs mkdocs-material mkdocstrings[python]
+
+      - name: Build docs
+        run: |
+          mkdocs build --strict
+
+      - name: Upload docs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mkdocs-site
+          path: site
+          retention-days: 7

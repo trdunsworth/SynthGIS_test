@@ -43,7 +43,6 @@ def plot_town(
     output_png = Path(output_png)
 
     # Determine which layers to plot
-    import pyogpio  # noqa: F401  # ensure pyogrio is available
     try:
         import pyogrio
     except ImportError:
@@ -61,7 +60,14 @@ def plot_town(
         # Try to read CRS from first layer
         first_gdf = gpd.read_file(gpkg_path, layer=layers[0])
         if first_gdf.crs is not None:
-            projection = ccrs.Proj4String(first_gdf.crs.to_proj4())
+            try:
+                epsg = first_gdf.crs.to_epsg()
+                if epsg:
+                    projection = ccrs.epsg(epsg)
+                else:
+                    projection = ccrs.PlateCarree()
+            except Exception:
+                projection = ccrs.PlateCarree()
         else:
             projection = ccrs.PlateCarree()
 
@@ -99,7 +105,7 @@ def plot_town(
         # Reproject to map projection if needed
         if gdf.crs is not None:
             try:
-                gdf_plot = gdf.to_crs(projection.proj4_init)
+                gdf_plot = gdf.to_crs(projection)
             except Exception:
                 gdf_plot = gdf
         else:
@@ -120,6 +126,9 @@ def plot_town(
 
     # Add scale bar (approximate, in map projection units)
     _add_scale_bar(ax, projection)
+
+    # Add north arrow
+    _add_north_arrow(ax)
 
     plt.tight_layout()
     plt.savefig(output_png, dpi=dpi, bbox_inches="tight", facecolor="white")
@@ -170,6 +179,43 @@ def _add_scale_bar(ax, projection: ccrs.Projection, location: tuple[float, float
         va="bottom",
         fontsize=8,
         transform=ax.transData,
+    )
+
+
+def _add_north_arrow(
+    ax,
+    location: tuple[float, float] = (0.95, 0.95),
+    size: float = 0.1,
+) -> None:
+    """
+    Add a north arrow to the map.
+
+    Args:
+        ax: Matplotlib axis.
+        location: (x, y) position in axis fraction coordinates.
+        size: Size of the arrow as a fraction of axis height.
+    """
+    from matplotlib.patches import FancyArrowPatch
+
+    x, y = location
+    arrow_length = size * 100  # Convert to points-ish
+
+    ax.annotate(
+        "N",
+        xy=(x, y + size),
+        xytext=(x, y),
+        xycoords="axes fraction",
+        textcoords="axes fraction",
+        ha="center",
+        va="center",
+        fontsize=14,
+        fontweight="bold",
+        arrowprops=dict(
+            arrowstyle="-|>",
+            mutation_scale=20 * size * 10,
+            color="black",
+            lw=2,
+        ),
     )
 
 

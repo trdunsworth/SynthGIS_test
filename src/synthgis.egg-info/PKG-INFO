@@ -44,6 +44,7 @@ Requires-Dist: statsmodels>=0.14
 Requires-Dist: scikit-learn>=1.5
 Requires-Dist: geopy>=2.4
 Requires-Dist: cartopy>=0.23
+Requires-Dist: openpyxl>=3.1
 Requires-Dist: fastapi>=0.110
 Requires-Dist: uvicorn>=0.29
 Requires-Dist: lxml>=4.9
@@ -112,6 +113,18 @@ SynthGIS generates a complete, fictional city as a **GeoPackage** (`.gpkg`) or *
 
 ### 1. Install
 
+First install [uv](https://docs.astral.sh/uv/) if you don't have it:
+
+```bash
+# Linux / macOS
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Or via pipx (if available)
+pipx install uv
+```
+
+Then install SynthGIS:
+
 ```bash
 # Core install (geospatial + raster + H3 + ESDA + services deps)
 uv pip install -e .
@@ -125,7 +138,24 @@ synthgis version
 python tui.py --check   # TUI + CLI import check
 ```
 
-Or with conda/mamba: see the [User Guide §2](USERS_GUIDE.md#2-installation).
+Or with conda/mamba:
+
+```bash
+conda create -n synthgis python=3.11
+conda activate synthgis
+
+# Install GIS stack from conda-forge (pre-compiled binaries)
+conda install -c conda-forge \
+    geopandas shapely networkx momepy pyproj pyogrio \
+    numpy pandas pydantic pydantic-yaml typer rich \
+    sqlalchemy geoalchemy2 pyyaml \
+    libpysal scipy rasterio rioxarray xarray h3 \
+    fastapi uvicorn lxml
+
+# Install PySGN (pure Python) and SynthGIS
+pip install pysgn
+pip install -e ".[postgis]"
+```
 
 ### 2. Generate your first town
 
@@ -176,9 +206,10 @@ synthgis validate output/my_town.gpkg --config my_town.yaml
 synthgis validate output/my_town.gpkg --postgis postgresql://user:pass@host/db
 ```
 
-Morphology/ESDA checks (Moran's I, LISA, Getis-Ord) are Python-API
-only — `synthgis.validation.morphology.validate_morphology` — there are
-no `--esda`/`--raster-check` CLI flags. See User Guide §10.
+Morphology/ESDA: global Moran's I via `validate --esda`; local
+statistics (LISA, Getis-Ord) via the Python API
+`synthgis.validation.morphology`. DEM consistency via
+`validate --raster-check --dem dem.tif`. See User Guide §10.
 
 ### 5. PostGIS + pgRouting (optional)
 
@@ -201,6 +232,14 @@ curl http://localhost:8000/stats
 # Coordinates must be in the town's projected CRS (feet for EPSG:2263 example):
 curl -X POST http://localhost:8000/route -H "Content-Type: application/json" \
   -d '{"origin": {"x": 950000, "y": 200000}, "destination": {"x": 1000000, "y": 250000}}'
+
+# Test isochrone
+curl -X POST http://localhost:8000/isochrone -H "Content-Type: application/json" \
+  -d '{"origin": {"x": 950000, "y": 200000}, "max_time_seconds": 300}'
+
+# Test LoST (XML)
+curl -X POST http://localhost:8001/lost/findService -H "Content-Type: application/xml" \
+  -d '<findService xmlns="urn:ietf:params:xml:ns:lost1"><serviceBoundary>urn:emergency:service:sos.psap</serviceBoundary><location><gml:Point xmlns:gml="http://www.opengis.net/gml"><gml:pos>40.7128 -74.0060</gml:pos></gml:Point></location></findService>'
 ```
 
 Endpoints: `/health`, `/stats`, `/route`, `/isochrone`, `/nearest`,
@@ -217,14 +256,15 @@ Full reference with every flag: [User Guide §5](USERS_GUIDE.md#5-cli-reference)
 
 | Command | Purpose |
 |---|---|
-| `synthgis generate -c SPEC -o OUT.gpkg` | Generate a town (`--seed`, `--3d/--2d`, `--validate/--no-validate`, `--export-graph`, `--pgrouting`, `--postgis [--qc]`) |
-| `synthgis validate IN.gpkg` | Offline topology/schema checks (`--config`, `--postgis` for QC) |
+| `synthgis generate -c SPEC -o OUT.gpkg` | Generate a town (`--seed`, `--3d/--2d`, `--dem`, `--population-target N`, `--validate/--no-validate`, `--export-graph`, `--pgrouting`, `--postgis [--qc]`) |
+| `synthgis validate IN.gpkg` | Offline topology/schema checks (`--config`, `--postgis` QC, `--esda`, `--raster-check --dem`) |
+| `synthgis population IN.gpkg` | Population estimate from buildings (`--household-size`, `--vacancy-rate`, `--sqm-per-person`, `--json`; `generate` also writes it to `metadata`) |
 | `synthgis export-graph IN.gpkg -o graph.pkl` | Routing-graph pickle from an existing GeoPackage |
-| `synthgis buildings-3d IN.gpkg -o OUT.gpkg [--dem PATH]` | 2D footprints → Z-enabled `Building3D` |
+| `synthgis buildings-3d IN.gpkg -o OUT.gpkg [--dem] [-c SPEC] [--seed]` | 2D footprints → Z-enabled `Building3D` |
 | `synthgis serve-routing GPKG` | FastAPI routing service (`--host`, `--port/-p`, `--graph-pickle`) |
 | `synthgis serve-lost GPKG` | LoST (RFC 5222) service (`--host`, `--port/-p`) |
 | `synthgis version` | Print version |
-| `synthgis nena-report …` | ⚠️ Placeholder (not yet implemented) |
+| `synthgis nena-report --schema YAML -o XLSX` | NENA schema → Excel workbook (Summary + per-layer sheets) |
 
 Also available as `python -m synthgis.cli …` (what the TUI runs).
 
@@ -266,12 +306,12 @@ hydrology:    {enabled: true, stream_count: 1, min_width_m: 10, max_width_m: 50}
 
 Notes:
 - `road_class` ∈ `{I, US, SH, CO, LO, PV, RA}`; `speed_mph` 5–80; `lanes` 1–6.
-- The example YAML also contains `terrain:`, `h3:`, `buildings_3d:` and
-  `services:` blocks — these are **not yet in the `TownSpec` schema and
-  are ignored** by `generate` (3D = `--3d` flag; terrain/H3 = Python
-  API). Address ranges are currently written as simplified placeholders
-  (0 ranges, E/O parity). See User Guide §14 / Realism Guide §12 for
-  the honest list.
+- `terrain:` (`dem_path`, `max_grade_pct`), `h3:` (zone layers),
+  `buildings_3d:` (roofs/floors/`enabled`) and `services:` are in the
+  schema; the `services:` block is parsed but the `serve-*` CLI flags
+  remain authoritative. Address ranges are assigned per street name
+  honoring `addressing:` parity/interval. See User Guide §14 /
+  Realism Guide §12 for the remaining honest limits.
 
 ---
 
@@ -282,6 +322,7 @@ Notes:
 | Required (NENA-STA-006.3) | `RoadCenterLine`, `SiteStructureAddressPoint`, `PsapPolygon`, `FirePolygon`, `PolicePolygon`, `EmsPolygon`, `ProvisioningPolygon` |
 | Strongly recommended / operational | `Fire/Police/EmsStationPoint`, `HospitalPoint`, `Fire/Police/EmsZonePolygon`, `Fire/Police/EmsRunCard`, `SchoolPolygon` |
 | Recommended (when generated) | `RailroadCenterLine`, `HydrologyLine`, `HydrologyPolygon`, `LocationMarkerPoint`, `DistanceMarkerPoint`, `SiteStructureAddressPolygon`, `CoastGuardPolygon`, `PoisonControlPolygon`, `A1–A5Polygon` |
+| Authoring (always written) | `Parcel`, `BuildingFootprint` (feed `buildings-3d`/DEM/ESDA workflows) |
 | 3D (`--3d`) | `Building3D` (Z-enabled, with `height_m`, `roof_type`, …) |
 | Always | `metadata` — standard/version, master seed + substreams, town/extent facts, feature counts |
 

@@ -58,6 +58,99 @@ class Placement(str, Enum):
     PARCEL = "PAR"
 
 
+class Classification(str, Enum):
+    """NENA road functional classification."""
+    PRIMARY = "Primary"
+    SECONDARY = "Secondary"
+    TERTIARY = "Tertiary"
+    UNIMPROVED = "Unimproved"
+
+
+class SegmentType(str, Enum):
+    """NENA street segment type."""
+    OTHER_CENTERLINE = "OTHER CENTERLINE"
+    BRIDGE_OVERPASS = "BRIDGE/OVERPASS"
+    INTERSTATE = "INTERSTATE"
+    DRIVEWAY = "DRIVEWAY"
+    HOV = "HOV"
+
+
+class SurfaceType(str, Enum):
+    """Road surface type."""
+    ASPHALT = "ASPHALT"
+    GRAVEL = "GRAVEL"
+    DIRT = "DIRT"
+    SOIL = "SOIL"
+    MINIMUM = "MINIMUM"
+    PROPOSED = "PROPOSED"
+
+
+class SiteClass(str, Enum):
+    """NENA SITECLASS codes (700-series)."""
+    RESIDENTIAL = "700"
+    INDUSTRIAL = "710"
+    COMMERCIAL = "720"
+    EDUCATION = "730"
+    PUBLIC_SAFETY = "740"
+    UTILITY = "750"
+    FINANCIAL = "760"
+    POSTAL = "780"
+    BUILDING_GENERAL = "790"
+    MEDICAL = "800"
+    AVIATION = "810"
+    RECREATION = "820"
+    GOVERNMENT = "830"
+    OTHER = "840"
+    WATER = "850"
+
+
+class UnitType(str, Enum):
+    """NENA unit/subaddress type."""
+    APT = "APT"
+    STE = "STE"
+    LOT = "LOT"
+    BLDG = "BLDG"
+    UNIT = "UNIT"
+    RM = "RM"
+    SEAT = "SEAT"
+    FLR = "FLR"
+
+
+class AddressStatus(str, Enum):
+    """Address point lifecycle status."""
+    CURRENT = "Current"
+    RETIRED = "Retired"
+
+
+class PlaceName(str, Enum):
+    """Municipality/place names for unincorporated communities."""
+    SUPPLY = "Supply"
+    CHAMPLAIN = "Champlain"
+    HUSTLE = "Hustle"
+    TAPPAHANNOCK = "Tappahannock"
+    DUNNSVILLE = "Dunnsville"
+    CENTER_CROSS = "Center Cross"
+    LORETTO = "Loretto"
+    CARET = "Caret"
+    BOWLING_GREEN = "Bowling Green"
+    SAINT_STEPHENS_CHURCH = "Saint Stephens Church"
+    MILLERS_TAVERN = "Millers Tavern"
+    BRUINGTON = "Bruington"
+    LANEVIEW = "Laneview"
+    OUTSIDE_COUNTY = "Outside County"
+
+
+class EsnPsapMsagConfig(BaseModel):
+    """Emergency service numbering configuration for 9-1-1."""
+    esn_county_wide: str = Field(default="243", description="County-wide ESN")
+    esn_list: list[str] = Field(default_factory=lambda: ["243", "244", "245"], description="All ESNs in county")
+    psap_count: int = Field(default=3, ge=1, le=10, description="Number of PSAPs")
+    msag_communities: list[str] = Field(
+        default_factory=lambda: ["Tappahannock", "Dunnsville", "Loretto", "Caret", "Bowling Green"],
+        description="MSAG communities",
+    )
+
+
 class CRSConfig(BaseModel):
     """Coordinate Reference System configuration."""
     projected: str = Field(default="EPSG:2263", description="Projected CRS for generation (e.g., State Plane)")
@@ -376,6 +469,7 @@ class TownSpec(BaseModel):
     features: list[FeatureConfig] = Field(default_factory=list)
     population: PopulationConfig = Field(default_factory=PopulationConfig)
     operational: OperationalConfig = Field(default_factory=OperationalConfig)
+    esn_psap_msag: EsnPsapMsagConfig = Field(default_factory=EsnPsapMsagConfig)
     output: OutputConfig = Field(default_factory=OutputConfig)
     seed: int | None = Field(default=None, description="Master RNG seed (None = random)")
 
