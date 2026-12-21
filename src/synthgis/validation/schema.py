@@ -34,16 +34,28 @@ class SchemaReport:
 
     @property
     def error_count(self) -> int:
+        """Number of error-level issues in the report."""
         return sum(1 for i in self.issues if i.severity == "error")
 
     @property
     def warning_count(self) -> int:
+        """Number of warning-level issues in the report."""
         return sum(1 for i in self.issues if i.severity == "warning")
 
     def add_issue(self, issue: SchemaIssue) -> None:
+        """Add a schema issue to the report.
+
+        Args:
+            issue: The SchemaIssue to add.
+        """
         self.issues.append(issue)
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize the schema report to a plain dict.
+
+        Returns:
+            A dict with summary counts and a list of issues.
+        """
         return {
             "summary": {
                 "total_issues": len(self.issues),

@@ -361,10 +361,23 @@ CITIES: dict[str, City] = {
 
 
 def now_iso() -> str:
+    """Return the current UTC time as an ISO-like string.
+
+    Returns:
+        A formatted timestamp like ``2026-12-20 14:30:00 UTC``.
+    """
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
 def sha256(path: Path) -> str:
+    """Compute the SHA-256 hex digest of a file.
+
+    Args:
+        path: Path to the file to hash.
+
+    Returns:
+        The hexadecimal SHA-256 digest string.
+    """
     h = hashlib.sha256()
     with path.open("rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -402,6 +415,15 @@ def download(url: str, dest: Path, timeout: int = 60) -> int:
 
 
 def download_text(url: str, timeout: int = 60) -> str:
+    """Download ``url`` and return its text content.
+
+    Args:
+        url: The URL to fetch.
+        timeout: Request timeout in seconds.
+
+    Returns:
+        The response body decoded as UTF-8 text.
+    """
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read().decode("utf-8", errors="replace")
@@ -627,7 +649,20 @@ def fetch_city(city: City, skip_osm: bool = False) -> list[dict]:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    """CLI entry point for downloading reference data.
+
+    Downloads open access reference data for SynthGIS realism checkers
+    (streets, addresses, parcels, boundaries) for configured cities.
+
+    Args:
+        argv: Optional command-line arguments (defaults to sys.argv[1:]).
+
+    Returns:
+        Exit code (0 on success).
+    """
     parser = argparse.ArgumentParser(
+        description="Download open access reference data for SynthGIS realism checkers."
+    )
         description="Download open access reference data for SynthGIS realism checkers."
     )
     parser.add_argument(

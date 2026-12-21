@@ -59,6 +59,15 @@ DORM_BEDS_PER_FLOOR = 20
 
 
 def _is_mixed_use(row) -> bool:
+    """Check if a building row represents mixed-use (retail base + apartments above).
+
+    Args:
+        row: A building row (Series/dict) with ``building_type`` and
+            optional ``mixed_use`` fields.
+
+    Returns:
+        True if the building is mixed-use.
+    """
     bt = str(row.get("building_type", "") or "").lower()
     return bool(row.get("mixed_use")) or bt == "mixed_use"
 
@@ -138,6 +147,12 @@ class PopulationEstimate:
     assumptions: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
+        """Serialize the population estimate to a plain dict.
+
+        Returns:
+            A dictionary of all estimate fields, with floats rounded for
+            readability.
+        """
         return {
             "residential_buildings": self.residential_buildings,
             "residential_units": round(self.residential_units, 1),
@@ -391,23 +406,28 @@ def calibrate_population(
     actions: dict[str, int] = {}
 
     def _bump(key: str, n: int = 1) -> None:
+        """Increment an action counter in the calibration actions dict."""
         actions[key] = actions.get(key, 0) + n
 
     def _contribution(i: int) -> float:
+        """Return the residential unit contribution for building row ``i``."""
         return residential_unit_contribution(df.iloc[i], household_size=household_size)
 
     def _estimate_pop() -> float:
+        """Return the current estimated population from the working DataFrame."""
         return estimate_population(
             df, household_size=household_size, vacancy_rate=vacancy_rate,
             sqm_per_person=sqm_per_person,
         ).population
 
     def _shuffled(idxs) -> list[int]:
+        """Return a randomly shuffled copy of the index list."""
         idxs = list(idxs)
         rng.shuffle(idxs)
         return idxs
 
     def _rows(mask_fn):
+        """Return indices of unprotected building rows matching ``mask_fn``."""
         return [i for i in range(len(df)) if mask_fn(df.iloc[i]) and not _is_protected(df.iloc[i])]
 
     for _iteration in range(30):
@@ -424,6 +444,16 @@ def calibrate_population(
             need = int(np.ceil(-delta_units))
 
             def _apply(i, fn, key):
+                """Apply a modification function ``fn`` to row ``i`` and record the gained units.
+
+                Args:
+                    i: Row index.
+                    fn: Modification function taking a row index.
+                    key: Action counter key to increment on success.
+
+                Returns:
+                    Units gained (positive) or 0.0 if no change.
+                """
                 nonlocal changed
                 before = _contribution(i)
                 fn(i)
@@ -442,6 +472,7 @@ def calibrate_population(
                     break
 
                 def _trim(j):
+                    """Reduce residential_floors and floors by one on row ``j``."""
                     r = df.iloc[j]
                     if _is_mixed_use(r):
                         df.at[df.index[j], "residential_floors"] = int(r["residential_floors"]) - 1
@@ -458,6 +489,7 @@ def calibrate_population(
                     bt = str(df.iloc[i].get("building_type"))
 
                     def _down(j, bt=bt):
+                        """Downgrade the building type on row 'j' to reduce unit count."""
                         idx = df.index[j]
                         if bt == "apartment":
                             df.at[idx, "building_type"] = "duplex"
@@ -494,6 +526,16 @@ def calibrate_population(
             gained_total = 0.0
 
             def _apply_up(i, fn, key):
+                """Apply a modification function ``fn`` to row ``i`` and record units gained.
+
+                Args:
+                    i: Row index.
+                    fn: Modification function taking a row index.
+                    key: Action counter key to increment on success.
+
+                Returns:
+                    Units gained (positive) or 0.0 if no change.
+                """
                 nonlocal changed
                 before = _contribution(i)
                 fn(i)
@@ -511,6 +553,7 @@ def calibrate_population(
                     break
 
                 def _raise(j):
+                    """Increase floors by one on row ``j`` (residential or mixed-use)."""
                     r = df.iloc[j]
                     idx = df.index[j]
                     if _is_mixed_use(r):
@@ -527,6 +570,7 @@ def calibrate_population(
                         break
 
                     def _up2(j):
+                        """Upgrade a house/townhouse to a duplex on row ``j``."""
                         idx = df.index[j]
                         df.at[idx, "building_type"] = "duplex"
                         df.at[idx, "mixed_use"] = False
@@ -540,6 +584,7 @@ def calibrate_population(
                         break
 
                     def _up3(j):
+                        """Upgrade a duplex to an apartment on row ``j``."""
                         idx = df.index[j]
                         df.at[idx, "building_type"] = "apartment"
                         df.at[idx, "floors"] = max(int(df.iloc[j].get("floors") or 1), min(cap, 2))
@@ -555,6 +600,7 @@ def calibrate_population(
                         break
 
                     def _up4(j):
+                        """Convert a retail building to mixed-use on row ``j``."""
                         idx = df.index[j]
                         res_f = min(cap, 2)
                         df.at[idx, "building_type"] = "mixed_use"

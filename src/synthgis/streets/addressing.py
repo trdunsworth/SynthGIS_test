@@ -65,6 +65,14 @@ class StreetAddressRanges:
     right: AddressRange
 
     def get_side(self, side: Literal["L", "R"]) -> AddressRange:
+        """Get the address range for the left or right side of the street.
+
+        Args:
+            side: 'L' for left side, 'R' for right side.
+
+        Returns:
+            The AddressRange for the specified side.
+        """
         return self.left if side == "L" else self.right
 
 
@@ -300,6 +308,17 @@ def generate_address_points_for_segment(
 
     # Helper to check if an address is valid for a given range
     def _in_range(addr: int, from_addr: int, to_addr: int, parity: Parity) -> bool:
+        """Check if an address number falls within a range with matching parity.
+
+        Args:
+            addr: The address number to check.
+            from_addr: Start of the address range.
+            to_addr: End of the address range.
+            parity: Required parity (even/odd/both/zero).
+
+        Returns:
+            True if the address is valid for the range.
+        """
         if from_addr > to_addr:
             return False
         if not (from_addr <= addr <= to_addr):
@@ -384,14 +403,20 @@ def _make_address_point_record(
             SiteClass.COMMERCIAL.value, SiteClass.MEDICAL.value,
             SiteClass.GOVERNMENT.value, SiteClass.EDUCATION.value,
         ], p=[0.4, 0.2, 0.15, 0.1, 0.08, 0.07]),
+        "PlaceName": rng.choice([pn.value for pn in PlaceName], p=[0.4, 0.05, 0.05, 0.08, 0.05, 0.05, 0.05, 0.03, 0.04, 0.04, 0.04, 0.03, 0.03, 0.06]),
         "Elev": round(float(rng.uniform(100, 2000)), 2),
         "Z": round(float(rng.uniform(100, 2000) * 0.3048), 2),
         "Status": AddressStatus.CURRENT.value,
+        "CaptureMeth": rng.choice(["GPS", "AERIAL", "DIGITAL", "MANUAL"], p=[0.4, 0.3, 0.2, 0.1]),
+        "LocalityCreatedDate": "2026-01-01",
+        "LocalityModifiedDate": "2026-01-01",
+        "GUID": f"{rng.integers(1, 999999999):09d}-{rng.integers(1, 9999):04d}-{rng.integers(1, 9999):04d}-{rng.integers(1, 9999):04d}-{rng.integers(1, 999999999999999):015d}",
         "FacilityID": f"SAP{rng.integers(1, 999999):06d}@{spec.metadata.county.lower()}.{spec.metadata.state.lower()}.gov",
         "State": spec.metadata.state,
         "County": spec.metadata.county,
         "Inc_Muni": spec.metadata.municipality,
         "Uninc_Comm": None,
+        "CensusBlock": f"{rng.integers(1, 99999):05d}",
         "PostCode": _assign_postcode(geometry, spec, rng),
         "ESN": _assign_esn(geometry, spec, rng),
         "PSAP": f"PSAP{rng.integers(1, spec.esn_psap_msag.psap_count + 1):02d}",

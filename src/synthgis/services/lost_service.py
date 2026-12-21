@@ -477,6 +477,17 @@ def create_lost_app(gpkg_path: str | Path) -> "FastAPI":
     
     @app.post("/lost/findService")
     async def find_service(request: Request):
+        """Handle a LoST findService request (XML or SOAP).
+
+        Parses the incoming LoST request, resolves the service boundary
+        for the given location, and returns an XML or SOAP response.
+
+        Args:
+            request: The incoming FastAPI request.
+
+        Returns:
+            A FastAPI Response with XML content.
+        """
         body = await request.body()
         
         # Check for SOAP
@@ -495,10 +506,20 @@ def create_lost_app(gpkg_path: str | Path) -> "FastAPI":
     
     @app.get("/lost/health")
     def health():
+        """Return LoST service health status.
+
+        Returns:
+            A dict with status and loaded boundary names.
+        """
         return {"status": "healthy", "boundaries_loaded": list(lost_service.boundaries.keys())}
     
     @app.get("/lost/capabilities")
     def capabilities():
+        """Return LoST service capabilities.
+
+        Returns:
+            A dict describing supported service types, URNs, and features.
+        """
         return {
             "service_types": list(SERVICE_URNS.keys()),
             "service_urns": list(SERVICE_URNS.values()),

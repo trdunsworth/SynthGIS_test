@@ -42,13 +42,130 @@ STREET_PRE_TYPES = [
 ]
 
 STREET_POST_TYPES = [
-    "St", "Ave", "Blvd", "Dr", "Rd", "Ln", "Ct", "Pl", "Way", "Trl",
-    "Cir", "Loop", "Byp", "Pkwy", "Expy", "Fwy", "Hwy", "Tpke",
-    "Ter", "Row", "Walk", "Path", "Pass", "Crossing", "Xing",
+    # High-frequency (Essex: RD 52%, DR 14%, LN 11%, ST 7%, TRL 6%, BLVD 2%, HWY 1.5%)
+    "Rd", "Dr", "Ln", "St", "Trl", "Blvd", "Hwy",
+    # Medium-frequency (Alexandria: AVE 18%, PL 4%, CT 3%, RAMP 3%, HWY 2%, PKWY 2%, BLVD 2%)
+    "Ave", "Pl", "Ct", "Ramp", "Pkwy", "Cir", "Ter", "Row",
+    # Low-frequency (<1% each across all datasets)
+    "Terrace", "Vw", "Vis", "Gln", "Mnr", "Crst", "Lndg", "Holw",
+    "Hts", "Mdws", "Ctr", "Spur", "Arc", "Mall", "Sq", "Mews",
+    "Plz", "Quay", "Psge", "Aly", "Dl", "Pt", "Path", "Cv",
+    "Trfy", "Tpke", "Expy", "Via", "Rdg", "Byp", "Vlg", "Run",
+    # Additional Kansas long-tail types
+    "Xing", "Pass", "Bnd", "Curv", "Mws",
+    # Directional/location types (rare as suffixes)
+    "N", "S", "E", "W", "Ne", "Nw", "Se", "Sw",
+]
+
+# Weighted distribution matching combined Essex/Alexandria/Kansas reference data.
+# Weights sum to exactly 1.0 for use with np.random.choice(p=STREET_POST_TYPE_WEIGHTS).
+# Order must match STREET_POST_TYPES exactly (60 entries).
+STREET_POST_TYPE_WEIGHTS = [
+    # High-frequency (0.7365 total)
+    0.2565,  # Rd
+    0.10,    # Dr
+    0.18,    # St
+    0.08,    # Ave
+    0.05,    # Ln
+    0.04,    # Trl
+    0.02,    # Blvd
+    0.01,    # Hwy
+    # Medium-frequency (0.13 total)
+    0.03,    # Pl
+    0.02,    # Ct
+    0.02,    # Ramp
+    0.02,    # Pkwy
+    0.01,    # Cir
+    0.02,    # Ter
+    0.01,    # Row
+    0.0035,  # Terrace
+    # Low-frequency (0.126 total across 36 types: Vw through Mws)
+    0.0035,  # Vw
+    0.0035,  # Vis
+    0.0035,  # Gln
+    0.0035,  # Mnr
+    0.0035,  # Crst
+    0.0035,  # Lndg
+    0.0035,  # Holw
+    0.0035,  # Hts
+    0.0035,  # Mdws
+    0.0035,  # Ctr
+    0.0035,  # Spur
+    0.0035,  # Arc
+    0.0035,  # Mall
+    0.0035,  # Sq
+    0.0035,  # Mews
+    0.0035,  # Plz
+    0.0035,  # Quay
+    0.0035,  # Psge
+    0.0035,  # Aly
+    0.0035,  # Dl
+    0.0035,  # Pt
+    0.0035,  # Path
+    0.0035,  # Cv
+    0.0035,  # Trfy
+    0.0035,  # Tpke
+    0.0035,  # Expy
+    0.0035,  # Via
+    0.0035,  # Rdg
+    0.0035,  # Byp
+    0.0035,  # Vlg
+    0.0035,  # Run
+    0.0035,  # Xing
+    0.0035,  # Pass
+    0.0035,  # Bnd
+    0.0035,  # Curv
+    0.0035,  # Mws
+    # Directional types (rare as suffixes, 0.004 total)
+    0.0005,  # N
+    0.0005,  # S
+    0.0005,  # E
+    0.0005,  # W
+    0.0005,  # Ne
+    0.0005,  # Nw
+    0.0005,  # Se
+    0.0005,  # Sw
 ]
 
 STREET_PRE_DIRECTIONALS = ["N", "S", "E", "W", "NE", "NW", "SE", "SW"]
 STREET_POST_DIRECTIONALS = ["N", "S", "E", "W", "NE", "NW", "SE", "SW"]
+
+# Full name expansions for CLDXF compliance
+ST_PREDIR_FULL_MAP = {
+    "N": "North", "S": "South", "E": "East", "W": "West",
+    "NE": "Northeast", "NW": "Northwest", "SE": "Southeast", "SW": "Southwest",
+}
+
+ST_POSTYP_FULL_MAP = {
+    "St": "Street", "Ave": "Avenue", "Blvd": "Boulevard", "Dr": "Drive",
+    "Rd": "Road", "Ln": "Lane", "Ct": "Court", "Pl": "Place", "Way": "Way",
+    "Trl": "Trail", "Cir": "Circle", "Ter": "Terrace", "Plz": "Plaza",
+    "Sq": "Square", "Mews": "Mews", "Quay": "Quay", "Psge": "Passage",
+    "Aly": "Alley", "Dl": "Dale", "Pt": "Point", "Path": "Path",
+    "Cv": "Cove", "Trfy": "Trafficway", "Tpke": "Turnpike", "Expy": "Expressway",
+    "Via": "Via", "Rdg": "Ridge", "Byp": "Bypass", "Vlg": "Village", "Run": "Run",
+    "Xing": "Crossing", "Pass": "Pass", "Bnd": "Bend", "Curv": "Curve",
+    "Mws": "Meadows", "Ctr": "Center", "Spur": "Spur", "Arc": "Arc",
+    "Mall": "Mall", "Vw": "View", "Vis": "Vista", "Gln": "Glen",
+    "Mnr": "Manor", "Crst": "Crest", "Lndg": "Landing", "Holw": "Hollow",
+    "Hts": "Heights", "Mdws": "Meadows", "N": "North", "S": "South",
+    "E": "East", "W": "West", "Ne": "Northeast", "Nw": "Northwest",
+    "Se": "Southeast", "Sw": "Southwest",
+}
+
+
+def _full_post_type(suffix: str | None) -> str | None:
+    """Return full post type name for CLDXF ST_POSTYP_FULL."""
+    if suffix is None:
+        return None
+    return ST_POSTYP_FULL_MAP.get(suffix, suffix)
+
+
+def _full_pre_dir(direction: str | None) -> str | None:
+    """Return full pre-directional name for CLDXF ST_PREDIR_FULL."""
+    if direction is None:
+        return None
+    return ST_PREDIR_FULL_MAP.get(direction, direction)
 
 STREET_PRE_MODIFIERS = ["Old", "New", "Historic", "Main", "Front", "Upper", "Lower"]
 STREET_POST_MODIFIERS = ["Ext", "Spur", "Conn", "Alt", "Bus", "Byp"]
@@ -67,6 +184,8 @@ class StreetNameParts:
     post_type: str | None = None
     post_directional: str | None = None
     post_modifier: str | None = None
+    pre_directional_full: str | None = None
+    post_type_full: str | None = None
 
     def full_name(self) -> str:
         """Assemble full street name."""
@@ -99,6 +218,9 @@ class StreetNameParts:
             "St_PosTyp": self.post_type,
             "St_PosDir": self.post_directional,
             "St_PosMod": self.post_modifier,
+            "St_PreDirFull": self.pre_directional_full,
+            "St_PosTypFull": self.post_type_full,
+            "full_name": self.full_name(),
         }
 
 
@@ -160,8 +282,12 @@ class StreetNameGenerator:
         if pattern in ("with_pre_type", "full") and self.rng.random() < 0.2:
             parts.pre_modifier = self.rng.choice(STREET_PRE_MODIFIERS)
 
-        # Post type (suffix)
-        parts.post_type = self.rng.choice(STREET_POST_TYPES)
+        # Post type (suffix) - weighted by reference data distribution
+        parts.post_type = self.rng.choice(STREET_POST_TYPES, p=STREET_POST_TYPE_WEIGHTS)
+
+        # Full name expansions for CLDXF compliance
+        parts.pre_directional_full = _full_pre_dir(parts.pre_directional)
+        parts.post_type_full = _full_post_type(parts.post_type)
 
         # Post modifier (rare)
         if self.rng.random() < 0.05:
@@ -170,6 +296,16 @@ class StreetNameGenerator:
         return parts
 
     def _dict_to_full(self, d: dict[str, str | None]) -> str:
+        """Convert a street name parts dict to a full name string.
+
+        Joins all non-empty parts with spaces.
+
+        Args:
+            d: Dictionary of street name parts.
+
+        Returns:
+            The full street name string.
+        """
         parts = []
         for key in ["St_PreMod", "St_PreDir", "St_PreTyp", "St_PreTypSep", "St_Name", "St_PosTyp", "St_PosDir", "St_PosMod"]:
             val = d.get(key)

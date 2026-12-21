@@ -46,14 +46,28 @@ from ..streets.generator import StreetNetwork
 # ─── Request/Response Models ────────────────────────────────────────
 
 class Coordinate(BaseModel):
+    """A 2D point in the town's projected CRS.
+
+    Attributes:
+        x: X coordinate in projected CRS.
+        y: Y coordinate in projected CRS.
+    """
     x: float = Field(..., description="X coordinate in projected CRS")
     y: float = Field(..., description="Y coordinate in projected CRS")
 
     def to_point(self) -> Point:
+        """Convert to a Shapely Point."""
         return Point(self.x, self.y)
 
 
 class TravelMode(str, Enum):
+    """Supported travel modes for routing.
+
+    VEHICLE: Motor vehicle routing.
+    PEDESTRIAN: Walking.
+    BICYCLE: Bicycling.
+    EMERGENCY: Emergency vehicle routing.
+    """
     VEHICLE = "vehicle"
     PEDESTRIAN = "pedestrian"
     BICYCLE = "bicycle"
@@ -61,6 +75,14 @@ class TravelMode(str, Enum):
 
 
 class RouteRequest(BaseModel):
+    """Request for a route between two points.
+
+    Attributes:
+        origin: Origin coordinate.
+        destination: Destination coordinate.
+        mode: Travel mode for routing.
+        weight: Edge weight metric ('travel_time' or 'length').
+    """
     origin: Coordinate
     destination: Coordinate
     mode: TravelMode = TravelMode.VEHICLE
@@ -68,6 +90,16 @@ class RouteRequest(BaseModel):
 
 
 class RouteResponse(BaseModel):
+    """Response containing a computed route.
+
+    Attributes:
+        path: List of [x, y] coordinate pairs along the route.
+        distance_m: Total path length in meters.
+        time_seconds: Total travel time in seconds.
+        geometry: GeoJSON LineString geometry.
+        weight_used: The weight metric used.
+        mode: The travel mode used.
+    """
     path: List[List[float]] = Field(..., description="List of [x, y] coordinates")
     distance_m: float = Field(..., description="Total path length in meters")
     time_seconds: float = Field(..., description="Total travel time in seconds")
@@ -77,6 +109,14 @@ class RouteResponse(BaseModel):
 
 
 class IsochroneRequest(BaseModel):
+    """Request for an isochrone (reachable area) from an origin.
+
+    Attributes:
+        origin: Origin coordinate.
+        max_time_seconds: Maximum travel time in seconds.
+        mode: Travel mode for routing.
+        weight: Edge weight metric ('travel_time' or 'length').
+    """
     origin: Coordinate
     max_time_seconds: float = Field(..., description="Maximum travel time in seconds")
     mode: TravelMode = TravelMode.VEHICLE
@@ -84,6 +124,15 @@ class IsochroneRequest(BaseModel):
 
 
 class IsochroneResponse(BaseModel):
+    """Response containing an isochrone (reachable area).
+
+    Attributes:
+        reachable_nodes: List of [x, y] coordinates of reachable nodes.
+        geometry: GeoJSON Polygon (convex hull of reachable area).
+        max_time_seconds: The maximum travel time used.
+        node_count: Number of reachable nodes.
+        mode: The travel mode used.
+    """
     reachable_nodes: List[List[float]] = Field(..., description="Node coordinates within time")
     geometry: dict = Field(..., description="GeoJSON Polygon (convex hull of reachable area)")
     max_time_seconds: float
@@ -92,6 +141,14 @@ class IsochroneResponse(BaseModel):
 
 
 class NearestFacilityRequest(BaseModel):
+    """Request for nearest facility lookup.
+
+    Attributes:
+        origin: Origin coordinate.
+        facility_type: Type of facility to search for.
+        mode: Travel mode for distance calculation.
+        max_results: Maximum number of results to return.
+    """
     origin: Coordinate
     facility_type: Literal["fire", "police", "ems", "hospital", "all"] = "all"
     mode: TravelMode = TravelMode.EMERGENCY
@@ -99,6 +156,16 @@ class NearestFacilityRequest(BaseModel):
 
 
 class FacilityInfo(BaseModel):
+    """Information about a facility (station, hospital, etc.).
+
+    Attributes:
+        facility_id: Unique facility identifier.
+        facility_type: Type of facility.
+        name: Facility name.
+        coordinates: [x, y] coordinates.
+        distance_m: Distance from origin in meters.
+        travel_time_seconds: Travel time from origin in seconds.
+    """
     facility_id: str
     facility_type: str
     name: str
@@ -108,10 +175,25 @@ class FacilityInfo(BaseModel):
 
 
 class NearestFacilityResponse(BaseModel):
+    """Response containing nearest facilities.
+
+    Attributes:
+        facilities: List of facility info objects.
+    """
     facilities: List[FacilityInfo]
 
 
 class NetworkStatsResponse(BaseModel):
+    """Network statistics for the routing graph.
+
+    Attributes:
+        nodes: Number of nodes in the graph.
+        edges: Number of edges in the graph.
+        total_length_km: Total edge length in kilometers.
+        connected_components: Number of connected components.
+        avg_degree: Average node degree.
+        is_connected: Whether the graph is connected.
+    """
     nodes: int
     edges: int
     total_length_km: float
@@ -123,6 +205,16 @@ class NetworkStatsResponse(BaseModel):
 # ─── Traffic Simulation Models ────────────────────────────────────
 
 class TrafficPattern(str, Enum):
+    """Traffic pattern types for scenario simulation.
+
+    FREE_FLOW: Uncongested free-flow speeds.
+    MORNING_PEAK: Morning rush hour congestion.
+    EVENING_PEAK: Evening rush hour congestion.
+    MIDDAY: Midday moderate congestion.
+    NIGHT: Nighttime free-flow.
+    WEEKEND: Weekend traffic patterns.
+    INCIDENT: Incident-based congestion on specific edges.
+    """
     FREE_FLOW = "free_flow"
     MORNING_PEAK = "morning_peak"
     EVENING_PEAK = "evening_peak"
@@ -133,6 +225,14 @@ class TrafficPattern(str, Enum):
 
 
 class TrafficScenarioRequest(BaseModel):
+    """Request to apply a traffic scenario to the routing graph.
+
+    Attributes:
+        scenario: Traffic pattern to apply.
+        hour: Hour of day (0-23).
+        day_type: 'weekday' or 'weekend'.
+        incident_edges: List of [u, v, key] edge identifiers for incidents.
+    """
     scenario: TrafficPattern = TrafficPattern.FREE_FLOW
     hour: int = Field(8, ge=0, le=23)
     day_type: Literal["weekday", "weekend"] = "weekday"
@@ -140,6 +240,15 @@ class TrafficScenarioRequest(BaseModel):
 
 
 class TrafficScenarioResponse(BaseModel):
+    """Response from applying a traffic scenario.
+
+    Attributes:
+        scenario: The scenario name applied.
+        hour: The hour of day used.
+        day_type: The day type used.
+        edges_updated: Number of edges modified.
+        pattern: The pattern name.
+    """
     scenario: str
     hour: int
     day_type: str
@@ -244,6 +353,11 @@ class RoutingService:
         )
 
     def is_ready(self) -> bool:
+        """Check if the routing service has a loaded graph.
+
+        Returns:
+            True if the graph is loaded and has nodes.
+        """
         return self.graph is not None and len(self.graph) > 0
 
 
@@ -278,6 +392,11 @@ async def startup_event():
 
 @app.get("/health")
 def health_check():
+    """Return health status of the routing service.
+
+    Returns:
+        A dict with status, graph node/edge counts, stations loaded, and CRS.
+    """
     return {
         "status": "healthy" if routing_service.is_ready() else "not_ready",
         "graph_nodes": len(routing_service.graph) if routing_service.graph else 0,

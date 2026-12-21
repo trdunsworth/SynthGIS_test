@@ -17,7 +17,7 @@ from pydantic_yaml import parse_yaml_file_as
 
 
 class RoadClass(str, Enum):
-    """NENA RoadClass domain values."""
+    """NENA RoadClass domain values (Kansas 13-tier RDCLASS)."""
     INTERSTATE = "I"
     US_HIGHWAY = "US"
     STATE_HIGHWAY = "SH"
@@ -25,6 +25,13 @@ class RoadClass(str, Enum):
     LOCAL = "LO"
     PRIVATE = "PV"
     RAMP = "RA"
+    TRAIL = "TR"
+    ALLEY = "AL"
+    SERVICE = "SV"
+    WALKWAY = "WW"
+    PARKING_LOT = "PL"
+    VEHICULAR_TRAIL = "VT"
+    OTHER = "OT"
 
 
 class Parity(str, Enum):
@@ -151,6 +158,33 @@ class EsnPsapMsagConfig(BaseModel):
     )
 
 
+class LandUseType(str, Enum):
+    """NENA/ALX land use classification (LANDCODE/LANDDESC)."""
+    # Residential (Alexandria: CONDO GARDEN 23%, DETACHED HOUSE 19%, etc.)
+    CONDO_GARDEN = "701"      # Condominium (Garden)
+    DETACHED_HOUSE = "702"    # Detached House
+    CONDO_HI_RISE = "703"     # Condominium (High-Rise)
+    ROW_TOWNHOUSE = "704"     # Row/Townhouse
+    SEMI_DETACHED = "705"     # Semi-Detached
+    CONDO_TOWNHOUSE = "706"   # Condominium (Townhouse)
+    CONDO_MASTER_CARD = "707" # Condominium Master Card
+    VACANT_RESIDENTIAL = "708"# Vacant Residential
+    VACANT_COMMERCIAL = "709" # Vacant Commercial
+    # Commercial
+    GENERAL_COMMERCIAL = "720" # General Commercial
+    OFFICE = "721"             # Office
+    RETAIL_RESTAURANT = "722"  # Retail/Restaurant
+    # Civic/Public
+    PARKS_PLAYGROUNDS = "730"  # Parks/Playgrounds
+    CHURCHES = "731"           # Churches
+    SCHOOLS = "732"            # Schools
+    CHARITABLE = "733"         # Charitable
+    # Industrial
+    INDUSTRIAL = "710"         # Industrial
+    # Other
+    OTHER = "840"              # Other
+
+
 class CRSConfig(BaseModel):
     """Coordinate Reference System configuration."""
     projected: str = Field(default="EPSG:2263", description="Projected CRS for generation (e.g., State Plane)")
@@ -159,6 +193,17 @@ class CRSConfig(BaseModel):
     @field_validator("projected", "geographic")
     @classmethod
     def validate_crs(cls, v: str) -> str:
+        """Validate that the CRS value is an EPSG code.
+
+        Args:
+            v: The CRS string to validate.
+
+        Returns:
+            The validated CRS string.
+
+        Raises:
+            ValueError: If the string does not start with ``EPSG:``.
+        """
         if not v.startswith("EPSG:"):
             raise ValueError("CRS must be EPSG code (e.g., EPSG:2263)")
         return v
@@ -173,18 +218,22 @@ class ExtentConfig(BaseModel):
 
     @property
     def width(self) -> float:
+        """Width of the extent bounding box in CRS units."""
         return self.maxx - self.minx
 
     @property
     def height(self) -> float:
+        """Height of the extent bounding box in CRS units."""
         return self.maxy - self.miny
 
     @property
     def area_sqm(self) -> float:
+        """Area of the extent bounding box in square metres."""
         return self.width * self.height
 
     @property
     def area_sqkm(self) -> float:
+        """Area of the extent bounding box in square kilometres."""
         return self.area_sqm / 1_000_000
 
 
@@ -206,6 +255,11 @@ class StreetHierarchyConfig(BaseModel):
     cul_de_sac: StreetHierarchyLevelConfig
 
     def total_target_km(self) -> float:
+        """Sum of the target street length across all hierarchy levels.
+
+        Returns:
+            Total target length in km across arterial, collector, and local levels.
+        """
         return (
             self.arterial.target_length_km
             + self.collector.target_length_km
@@ -230,6 +284,18 @@ class ZoningTypeConfig(BaseModel):
     @field_validator("max_parcel_sqm")
     @classmethod
     def max_gt_min(cls, v: float, info) -> float:
+        """Validate that max_parcel_sqm is greater than min_parcel_sqm.
+
+        Args:
+            v: The max_parcel_sqm value being validated.
+            info: Pydantic validation info containing other field data.
+
+        Returns:
+            The validated max_parcel_sqm value.
+
+        Raises:
+            ValueError: If max_parcel_sqm is not greater than min_parcel_sqm.
+        """
         if "min_parcel_sqm" in info.data and v <= info.data["min_parcel_sqm"]:
             raise ValueError("max_parcel_sqm must be > min_parcel_sqm")
         return v
@@ -237,6 +303,17 @@ class ZoningTypeConfig(BaseModel):
     @field_validator("building_type_weights")
     @classmethod
     def weights_valid(cls, v: dict[str, float] | None) -> dict[str, float] | None:
+        """Validate that building type weights are non-negative and positive total.
+
+        Args:
+            v: The building_type_weights dict, or None.
+
+        Returns:
+            The validated weights dict, or None.
+
+        Raises:
+            ValueError: If any weight is negative or the total is not positive.
+        """
         if v is None:
             return v
         if any(w < 0 for w in v.values()):
@@ -256,10 +333,28 @@ class ZoningConfig(BaseModel):
     @field_validator("residential", "commercial", "industrial", "civic", mode="after")
     @classmethod
     def proportions_sum_to_one(cls, v: ZoningTypeConfig, info) -> ZoningTypeConfig:
+        """Validate that zoning proportions sum to 1.0 (mode="after" stub).
+
+        The actual validation is deferred to ``validate_proportions`` which
+        runs after all four zone fields are parsed. This stub exists so the
+        validator is registered for all four zone fields.
+
+        Args:
+            v: The ZoningTypeConfig being validated.
+            info: Pydantic validation info.
+
+        Returns:
+            The validated ZoningTypeConfig value unchanged.
+        """
         # Validation happens at model level after all fields parsed
         return v
 
     def validate_proportions(self) -> None:
+        """Validate that residential + commercial + industrial + civic = 1.0.
+
+        Raises:
+            ValueError: If the sum of proportions is not within 0.001 of 1.0.
+        """
         total = (
             self.residential.proportion
             + self.commercial.proportion
@@ -279,6 +374,12 @@ class HydrologyConfig(BaseModel):
 
 
 class AddressingScheme(str, Enum):
+    """Address range assignment scheme used for synthetic house numbering.
+
+    GRID_QUADRANT: quadrant-based numbering from the town center.
+    MILE_MARKER: milepost-based numbering along centerlines.
+    SEQUENTIAL: simple sequential numbering.
+    """
     GRID_QUADRANT = "grid_quadrant"
     MILE_MARKER = "mile_marker"
     SEQUENTIAL = "sequential"
@@ -476,6 +577,17 @@ class TownSpec(BaseModel):
     @field_validator("zoning", mode="after")
     @classmethod
     def validate_zoning_proportions(cls, v: ZoningConfig) -> ZoningConfig:
+        """Validate zoning proportions sum to 1.0 at model level.
+
+        Args:
+            v: The validated ZoningConfig.
+
+        Returns:
+            The validated ZoningConfig.
+
+        Raises:
+            ValueError: If proportions do not sum to 1.0.
+        """
         v.validate_proportions()
         return v
 

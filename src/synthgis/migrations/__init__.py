@@ -17,8 +17,24 @@ MIGRATIONS: list[tuple[str, str, Callable, Callable]] = []
 
 
 def register_migration(version: str, name: str):
-    """Decorator to register a migration."""
+    """Decorator to register a migration function.
+
+    The decorated function should return a tuple of ``(up_sql, down_sql)``
+    strings that are executed against the database connection.
+
+    Args:
+        version: Migration version identifier (e.g. ``"001"``).
+        name: Human-readable migration name.
+
+    Returns:
+        A decorator that registers the migration.
+    """
     def decorator(func):
+        """Register the migration function's up/down SQL.
+
+        The decorated function should return a tuple of ``(up_sql, down_sql)``
+        strings that are executed against the database connection.
+        """
         # The function should return (up_sql, down_sql)
         up_sql, down_sql = func()
         MIGRATIONS.append((version, name, lambda conn: execute_sql(conn, up_sql), 
@@ -28,7 +44,15 @@ def register_migration(version: str, name: str):
 
 
 def execute_sql(conn, sql: str) -> None:
-    """Execute SQL statements, handling multiple statements."""
+    """Execute SQL statements against a connection, handling multiple statements.
+
+    Splits the SQL by semicolons while correctly handling PostgreSQL function
+    bodies delimited by ``$$``.
+
+    Args:
+        conn: A database connection object with a ``cursor`` method.
+        sql: SQL text to execute (may contain multiple statements).
+    """
     cursor = conn.cursor()
     # Split by semicolon, but be careful with function bodies
     statements = []
@@ -59,6 +83,11 @@ def execute_sql(conn, sql: str) -> None:
 
 @register_migration("001", "initial_versioning_schema")
 def migration_001():
+    """Create the initial versioning schema tables.
+
+    Creates ``synthgis_version``, ``synthgis_changelog``, and ``synthgis_tags``
+    tables with indexes for version tracking and changelog queries.
+    """
     up = """
 -- SynthGIS Versioning Schema
 -- Creates tables for tracking town versions and changelogs
@@ -118,6 +147,12 @@ DROP TABLE IF EXISTS synthgis_version;
 
 @register_migration("002", "add_layer_version_columns")
 def migration_002():
+    """Add version tracking columns to all NENA layers.
+
+    Adds ``synthgis_version``, ``synthgis_change_id``, and
+    ``synthgis_timestamp`` columns to every NENA layer table that exists,
+    enabling per-layer version tracking.
+    """
     up = """
 -- Add version tracking columns to NENA layers
 -- This allows tracking which version of town data each layer corresponds to
@@ -217,6 +252,12 @@ END $$;
 
 @register_migration("003", "add_diff_layer_support")
 def migration_003():
+    """Add QGIS diff layer support views and functions.
+
+    Creates a ``generate_layer_diff`` database function and a
+    ``synthgis_town_versions`` view for comparing town versions and
+    generating QGIS diff layers.
+    """
     up = """
 -- Create views for QGIS diff layer generation
 -- These views show differences between versions of layers
@@ -275,7 +316,16 @@ DROP FUNCTION IF EXISTS generate_layer_diff(VARCHAR, VARCHAR, VARCHAR, VARCHAR);
 # ─────────────────────────────────────────────────────────────────────────────
 
 def run_migrations(conn, target_version: str | None = None, direction: str = "up") -> list[str]:
-    """Run migrations up to target_version (or all if None)."""
+    """Run migrations up to target_version (or all if None).
+
+    Args:
+        conn: Database connection.
+        target_version: Stop at this version (exclusive). If None, run all.
+        direction: ``"up"`` to apply, ``"down"`` to revert.
+
+    Returns:
+        List of applied migration names.
+    """
     applied = []
     
     # Create migration tracking table

@@ -40,6 +40,19 @@ from .seeding import SeedState
 
 @dataclass
 class FeatureProfile:
+    """Configuration template for a named feature (university, industrial park, etc.).
+
+    Attributes:
+        zone_type: Zoning type applied to the feature's blocks.
+        building_types: List of (building_type, weight) pairs for random selection.
+        default_buildings: Default number of buildings if not overridden.
+        default_area_per_building_sqm: Default floor area per building.
+        footprint_sqm: (min, max) footprint area range in square metres.
+        building_spacing_m: Center-to-center grid pitch for building placement.
+        floors: Default floor count choices.
+        site_name_suffix: Suffix appended to generated site names.
+        anchor_types: Building types guaranteed to appear (first buildings placed).
+    """
     zone_type: str
     building_types: list          # (type, weight) pairs
     default_buildings: int
@@ -175,10 +188,30 @@ class FeatureResult:
 
 
 def _profile_for(kind: str) -> FeatureProfile:
+    """Look up a feature profile by kind name.
+
+    Args:
+        kind: Feature type name (e.g. ``university``, ``industrial_park``).
+
+    Returns:
+        The matching FeatureProfile.
+
+    Raises:
+        KeyError: If ``kind`` is not in FEATURE_PROFILES.
+    """
     return FEATURE_PROFILES[kind]
 
 
 def _weighted_type(rng: np.random.Generator, profile: FeatureProfile) -> str:
+    """Select a building type from the profile weighted by its type weights.
+
+    Args:
+        rng: Random number generator.
+        profile: FeatureProfile containing building_types weights.
+
+    Returns:
+        A building type string.
+    """
     types = [t for t, _ in profile.building_types]
     probs = np.array([w for _, w in profile.building_types], dtype=float)
     probs = probs / probs.sum()

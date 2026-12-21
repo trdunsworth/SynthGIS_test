@@ -55,6 +55,11 @@ class ChangeEntry:
     feature_count_delta: int = 0
     
     def to_dict(self) -> dict:
+        """Serialize the change entry to a plain dict.
+
+        Returns:
+            A dict with all change entry fields.
+        """
         return {
             "id": self.id,
             "timestamp": self.timestamp,
@@ -70,6 +75,14 @@ class ChangeEntry:
     
     @classmethod
     def from_dict(cls, data: dict) -> "ChangeEntry":
+        """Deserialize a ChangeEntry from a plain dict.
+
+        Args:
+            data: A dict with change entry fields.
+
+        Returns:
+            A new ChangeEntry instance.
+        """
         entry = cls(
             id=data.get("id", str(uuid4())[:8]),
             timestamp=data.get("timestamp", datetime.utcnow().isoformat() + "Z"),
@@ -98,14 +111,17 @@ class TownVersion:
     
     @property
     def major(self) -> int:
+        """Major version component."""
         return self._version_obj.major
-    
+
     @property
     def minor(self) -> int:
+        """Minor version component."""
         return self._version_obj.minor
-    
+
     @property
     def patch(self) -> int:
+        """Patch version component."""
         return self._version_obj.micro
     
     def bump(self, change_type: ChangeType) -> "TownVersion":
@@ -143,6 +159,11 @@ class TownVersion:
         return result
     
     def to_dict(self) -> dict:
+        """Serialize the town version to a plain dict.
+
+        Returns:
+            A dict with version, base_version, tags, and changelog entries.
+        """
         return {
             "version": self.version,
             "base_version": self.base_version,
@@ -152,6 +173,14 @@ class TownVersion:
     
     @classmethod
     def from_dict(cls, data: dict) -> "TownVersion":
+        """Deserialize a TownVersion from a plain dict.
+
+        Args:
+            data: A dict with version, base_version, tags, and changelog fields.
+
+        Returns:
+            A new TownVersion instance.
+        """
         version = cls(
             version=data.get("version", "1.0.0"),
             base_version=data.get("base_version"),

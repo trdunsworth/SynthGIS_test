@@ -16,8 +16,29 @@ from shapely.geometry import Polygon, LineString, Point
 from shapely.ops import split
 from shapely import make_valid, set_precision, minimum_rotated_rectangle
 
-from ..config import TownSpec, ZoningTypeConfig
+from ..config import TownSpec, LandUseType, ZoningTypeConfig
 from ..seeding import SeedState
+
+# Map zone types to NENA/ALX land use codes (LANDCODE/LANDDESC)
+# Based on Alexandria VA reference data land use distribution
+LAND_USE_MAP = {
+    "residential": {
+        "land_use_code": LandUseType.DETACHED_HOUSE.value,
+        "land_use_desc": "Detached House",
+    },
+    "commercial": {
+        "land_use_code": LandUseType.GENERAL_COMMERCIAL.value,
+        "land_use_desc": "General Commercial",
+    },
+    "industrial": {
+        "land_use_code": LandUseType.INDUSTRIAL.value,
+        "land_use_desc": "Industrial",
+    },
+    "civic": {
+        "land_use_code": LandUseType.SCHOOLS.value,
+        "land_use_desc": "Schools",
+    },
+}
 
 
 @dataclass(slots=True)
@@ -38,6 +59,15 @@ class ParcelConfig:
 
     @classmethod
     def from_zone_config(cls, zone_config: ZoningTypeConfig, zone_type: str) -> "ParcelConfig":
+        """Build a ParcelConfig from a ZoningTypeConfig.
+
+        Args:
+            zone_config: Zoning configuration for the parcel's zone.
+            zone_type: The zone type name (e.g. ``residential``).
+
+        Returns:
+            A ParcelConfig with size constraints from the zone config.
+        """
         return cls(
             zone_type=zone_type,
             min_area_sqm=zone_config.min_parcel_sqm,
@@ -82,14 +112,20 @@ def subdivide_blocks(
         parcel_id += len(block_parcels)
 
         # Add zone info to parcels
+        land_use = LAND_USE_MAP.get(zone_type, {
+            "land_use_code": LandUseType.OTHER.value,
+            "land_use_desc": "Other",
+        })
         for p in block_parcels:
             p["zone_type"] = zone_type
             p["block_id"] = block.get("block_id", -1)
+            p["land_use_code"] = land_use["land_use_code"]
+            p["land_use_desc"] = land_use["land_use_desc"]
 
         all_parcels.extend(block_parcels)
 
     if not all_parcels:
-        return gpd.GeoDataFrame(columns=["geometry", "parcel_id", "zone_type", "block_id"], crs=blocks.crs)
+        return gpd.GeoDataFrame(columns=["geometry", "parcel_id", "zone_type", "block_id", "land_use_code", "land_use_desc"], crs=blocks.crs)
 
     gdf = gpd.GeoDataFrame(all_parcels, crs=blocks.crs)
     gdf["parcel_area"] = gdf.geometry.area
@@ -161,6 +197,16 @@ def _subdivide_single_block(
     parcels = []
 
     def _recurse(geom: Polygon, depth: int = 0) -> None:
+        """Recursively split a geometry into parcel-sized pieces.
+
+        Applies setback, checks area against min/max constraints, and
+        splits along the longest axis if too large. Results are appended
+        to the enclosing ``parcels`` list.
+
+        Args:
+            geom: The geometry to subdivide.
+            depth: Current recursion depth (max 20).
+        """
         nonlocal parcels
 
         if depth > 20:  # Max recursion depth

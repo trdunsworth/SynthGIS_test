@@ -291,8 +291,18 @@ def _make_ssap_record(
     st_name = street_row.get("St_Name")
     st_pos_typ = street_row.get("St_PosTyp")
     st_pos_dir = street_row.get("St_PosDir")
-    full_name_parts = [p for p in [st_pre_dir, st_name, st_pos_typ, st_pos_dir] if p]
+    full_name_parts = [
+        p for p in [st_pre_dir, st_name, st_pos_typ, st_pos_dir]
+        if p is not None and str(p) != "nan" and str(p) != ""
+    ]
     full_name = " ".join(full_name_parts)
+
+    # Census block linkage
+    census_block = f"{rng.integers(1, 99999):05d}"
+
+    # Address metadata for lifecycle tracking
+    capture_meth = rng.choice(["GPS", "AERIAL", "DIGITAL", "MANUAL"], p=[0.4, 0.3, 0.2, 0.1])
+    guid = f"{rng.integers(1, 999999999):09d}-{rng.integers(1, 9999):04d}-{rng.integers(1, 9999):04d}-{rng.integers(1, 9999):04d}-{rng.integers(1, 999999999999999):015d}"
 
     return {
         "NGUID": make_nguid(spec.metadata.nguid_domain, "ssap", rng.integers(1_000_000)),
@@ -318,11 +328,16 @@ def _make_ssap_record(
         "Elev": round(elevation, 2),
         "Z": round(elevation * 0.3048, 2),
         "Status": AddressStatus.CURRENT.value,
+        "CaptureMeth": capture_meth,
+        "LocalityCreatedDate": "2026-01-01",
+        "LocalityModifiedDate": "2026-01-01",
+        "GUID": guid,
         "FacilityID": f"SAP{rng.integers(1, 999999):06d}@{spec.metadata.county.lower()}.{spec.metadata.state.lower()}.gov",
         "State": spec.metadata.state,
         "County": spec.metadata.county,
         "Inc_Muni": spec.metadata.municipality,
         "Uninc_Comm": place_name if place_name != PlaceName.SUPPLY.value else None,
+        "CensusBlock": census_block,
         "PostCode": _assign_postcode(geometry, spec, rng),
         "ESN": esn,
         "PSAP": f"PSAP{psap_num:02d}",

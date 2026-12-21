@@ -195,15 +195,41 @@ def inspect_geopackage(gpkg: str | Path) -> list[tuple[str, int]]:
 # ─── Interactive actions ─────────────────────────────────────────────────────
 
 def _ask_path(prompt: str, default: str) -> str:
+    """Prompt the user for a file path.
+
+    Args:
+        prompt: The prompt text to display.
+        default: The default value if the user enters nothing.
+
+    Returns:
+        The user-entered path string (stripped).
+    """
     return Prompt.ask(prompt, default=default).strip()
 
 
 def _ask_optional(prompt: str) -> str | None:
+    """Prompt the user for an optional value.
+
+    Args:
+        prompt: The prompt text to display.
+
+    Returns:
+        The user-entered value, or None if blank.
+    """
     value = Prompt.ask(f"{prompt} (blank = skip)", default="").strip()
     return value or None
 
 
 def action_generate() -> int:
+    """Run the generate command interactively.
+
+    Prompts the user for config path, output path, seed, 3D buildings,
+    validation, graph export, pgRouting export, and PostGIS connection,
+    then builds and runs the generate command.
+
+    Returns:
+        Exit code from run_command (0 on success).
+    """
     config = _ask_path("Town spec YAML", DEFAULT_CONFIG)
     if not Path(config).exists():
         console.print(f"[yellow]Warning: {config} not found.[/yellow]")
@@ -240,6 +266,14 @@ def action_generate() -> int:
 
 
 def action_validate() -> int:
+    """Run the validate command interactively.
+
+    Prompts for a GeoPackage path, optional config YAML, and optional
+    PostGIS URL for QC checks.
+
+    Returns:
+        Exit code from run_command (0 on success).
+    """
     gpkg = _ask_path("GeoPackage to validate", DEFAULT_OUTPUT)
     config = _ask_optional("Town spec YAML for reference")
     postgis = _ask_optional("PostGIS connection URL for QC checks")
@@ -247,6 +281,14 @@ def action_validate() -> int:
 
 
 def action_inspect() -> int:
+    """Inspect a GeoPackage and print layer/feature counts.
+
+    Prompts for a GeoPackage path, reads all layers with pyogrio,
+    and displays a table of layer names and feature counts.
+
+    Returns:
+        Exit code (0 on success, 1 on failure).
+    """
     gpkg = _ask_path("GeoPackage to inspect", DEFAULT_OUTPUT)
     try:
         rows = inspect_geopackage(gpkg)
@@ -265,6 +307,13 @@ def action_inspect() -> int:
 
 
 def action_export_graph() -> int:
+    """Export the routing graph from a GeoPackage to a pickle file.
+
+    Prompts for the input GeoPackage and output pickle path.
+
+    Returns:
+        Exit code from run_command (0 on success).
+    """
     gpkg = _ask_path("GeoPackage with street network", DEFAULT_OUTPUT)
     output = _ask_path("Routing graph pickle", DEFAULT_GRAPH)
     if not confirm_overwrite(output):
@@ -273,6 +322,13 @@ def action_export_graph() -> int:
 
 
 def action_buildings_3d() -> int:
+    """Convert 2D building footprints to Z-enabled 3D buildings.
+
+    Prompts for input GeoPackage, output path, and optional DEM raster.
+
+    Returns:
+        Exit code from run_command (0 on success).
+    """
     gpkg = _ask_path("Input GeoPackage (2D buildings)", DEFAULT_OUTPUT)
     output = _ask_path("Output GeoPackage (3D buildings)", "output/synthetic_town_3d.gpkg")
     if not confirm_overwrite(output):
@@ -282,6 +338,14 @@ def action_buildings_3d() -> int:
 
 
 def action_serve_routing() -> int:
+    """Start the FastAPI routing service interactively.
+
+    Prompts for GeoPackage path, host, port, and optional graph pickle,
+    then runs the routing service (blocking until Ctrl+C).
+
+    Returns:
+        Exit code from run_command (0 on success).
+    """
     gpkg = _ask_path("GeoPackage with street network", DEFAULT_OUTPUT)
     host = _ask_path("Host", "0.0.0.0")
     port_text = Prompt.ask("Port", default=str(DEFAULT_ROUTING_PORT)).strip()
@@ -293,6 +357,14 @@ def action_serve_routing() -> int:
 
 
 def action_serve_lost() -> int:
+    """Start the LoST service interactively.
+
+    Prompts for GeoPackage path, host, and port, then runs the LoST
+    service (blocking until Ctrl+C).
+
+    Returns:
+        Exit code from run_command (0 on success).
+    """
     gpkg = _ask_path("GeoPackage with service boundaries", DEFAULT_OUTPUT)
     host = _ask_path("Host", "0.0.0.0")
     port_text = Prompt.ask("Port", default=str(DEFAULT_LOST_PORT)).strip()
@@ -301,6 +373,13 @@ def action_serve_lost() -> int:
 
 
 def action_about() -> int:
+    """Show the synthgis CLI help interactively.
+
+    Runs the CLI with --help and returns its exit code.
+
+    Returns:
+        Exit code from run_command (0 on success).
+    """
     return run_command(cli_argv("--help"))
 
 
@@ -317,6 +396,7 @@ ACTIONS = {
 
 
 def show_banner() -> None:
+    """Display the SynthGIS TUI welcome banner."""
     console.print(
         Panel(
             f"[bold]SynthGIS[/bold] v{__version__} — terminal interface\n"
@@ -359,7 +439,22 @@ def run_menu() -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Main entry point for the synthgis-tui command-line tool.
+
+    Parses command-line arguments (--version, --check) and either
+    prints version info, runs an import check, or opens the interactive
+    menu.
+
+    Args:
+        argv: Optional command-line arguments (defaults to sys.argv[1:]).
+
+    Returns:
+        Exit code (0 on success).
+    """
     parser = argparse.ArgumentParser(
+        prog="synthgis-tui",
+        description="SynthGIS terminal user interface.",
+    )
         prog="synthgis-tui",
         description="SynthGIS terminal user interface.",
     )

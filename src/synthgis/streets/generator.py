@@ -339,19 +339,50 @@ class StreetNetworkGenerator:
         else:
             classification = Classification.UNIMPROVED.value
 
-        # Surface type by road class
-        if rc in (RoadClass.INTERSTATE, RoadClass.US_HIGHWAY, RoadClass.STATE_HIGHWAY, RoadClass.COUNTY):
-            surface = SurfaceType.ASPHALT.value
+        # Surface type by road class (Kansas 13-tier distribution)
+        if rc in (RoadClass.INTERSTATE, RoadClass.US_HIGHWAY):
+            surface = SurfaceType.ASPHALT.value if rng.random() < 0.99 else SurfaceType.GRAVEL.value
+        elif rc == RoadClass.STATE_HIGHWAY:
+            surface = SurfaceType.ASPHALT.value if rng.random() < 0.90 else SurfaceType.GRAVEL.value
+        elif rc == RoadClass.COUNTY:
+            surface = rng.choice(
+                [SurfaceType.ASPHALT.value, SurfaceType.GRAVEL.value, SurfaceType.SOIL.value],
+                p=[0.60, 0.35, 0.05]
+            )
         elif rc == RoadClass.LOCAL:
-            surface = SurfaceType.ASPHALT.value if rng.random() < 0.6 else SurfaceType.GRAVEL.value
-        else:
-            surface = rng.choice([SurfaceType.GRAVEL.value, SurfaceType.DIRT.value])
+            surface = rng.choice(
+                [SurfaceType.ASPHALT.value, SurfaceType.GRAVEL.value, SurfaceType.SOIL.value],
+                p=[0.60, 0.35, 0.05]
+            )
+        elif rc == RoadClass.PRIVATE:
+            surface = rng.choice(
+                [SurfaceType.ASPHALT.value, SurfaceType.GRAVEL.value],
+                p=[0.40, 0.60]
+            )
+        elif rc == RoadClass.RAMP:
+            surface = SurfaceType.ASPHALT.value
+        elif rc == RoadClass.TRAIL:
+            surface = SurfaceType.DIRT.value
+        elif rc == RoadClass.ALLEY:
+            surface = rng.choice([SurfaceType.ASPHALT.value, SurfaceType.GRAVEL.value, SurfaceType.DIRT.value], p=[0.5, 0.3, 0.2])
+        elif rc == RoadClass.SERVICE:
+            surface = rng.choice([SurfaceType.ASPHALT.value, SurfaceType.GRAVEL.value], p=[0.6, 0.4])
+        elif rc == RoadClass.WALKWAY:
+            surface = SurfaceType.CONCRETE.value
+        elif rc == RoadClass.PARKING_LOT:
+            surface = SurfaceType.ASPHALT.value
+        elif rc == RoadClass.VEHICULAR_TRAIL:
+            surface = SurfaceType.DIRT.value
+        else:  # OTHER or null
+            surface = SurfaceType.GRAVEL.value
 
         # One-way directionality by road class
         if rc in (RoadClass.INTERSTATE, RoadClass.US_HIGHWAY):
             one_way = "B"  # divided highways are two-way
         elif rc in (RoadClass.STATE_HIGHWAY, RoadClass.COUNTY):
             one_way = rng.choice(["B", "FT", "TF"], p=[0.8, 0.1, 0.1])
+        elif rc == RoadClass.RAMP:
+            one_way = "FT"  # ramps are typically one-way
         else:
             one_way = rng.choice(["B", "FT", "TF"], p=[0.9, 0.05, 0.05])
 
@@ -416,6 +447,9 @@ class StreetNetworkGenerator:
             "St_Name": name_parts["St_Name"],
             "St_PosTyp": name_parts.get("St_PosTyp"),
             "St_PosDir": name_parts.get("St_PosDir"),
+            "FULLNAME": name_parts.get("full_name", ""),
+            "St_PreDirFull": name_parts.get("St_PreDirFull"),
+            "St_PosTypFull": name_parts.get("St_PosTypFull"),
             "St_PosMod": name_parts.get("St_PosMod"),
             "RoadClass": config.road_class.value,
             "Classification": classification,

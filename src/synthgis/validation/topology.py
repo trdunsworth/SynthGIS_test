@@ -38,20 +38,33 @@ class TopologyReport:
 
     @property
     def error_count(self) -> int:
+        """Number of error-level issues in the report."""
         return sum(1 for i in self.issues if i.severity == "error")
 
     @property
     def warning_count(self) -> int:
+        """Number of warning-level issues in the report."""
         return sum(1 for i in self.issues if i.severity == "warning")
 
     @property
     def is_clean(self) -> bool:
+        """True if there are no error-level issues."""
         return self.error_count == 0
 
     def add_issue(self, issue: TopologyIssue) -> None:
+        """Add a topology issue to the report.
+
+        Args:
+            issue: The TopologyIssue to add.
+        """
         self.issues.append(issue)
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize the topology report to a plain dict.
+
+        Returns:
+            A dict with summary counts and a list of issues.
+        """
         return {
             "summary": {
                 "total_issues": len(self.issues),

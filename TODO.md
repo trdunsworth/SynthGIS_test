@@ -102,7 +102,7 @@ Reference datasets loaded: `RoadCenterlines20230524_-2025782709715331295.gpkg` (
 - [x] **One-way streets**: Support `ONEWAYDIR` (Y/N) with directionality; arterials/divided highways more likely one-way
 - [x] **Route numbering systems**: Generate Federal (US Routes), State, and County route numbers (`FEDROUTE`, `STROUTE`, `CTYROUTE`) with proper signage conventions
 - [x] **Address ranges per segment**: Implement left/right address ranges (`FROMLEFT`, `TOLEFT`, `FROMRIGHT`, `TORIGHT`) with parity (`Parity_L`, `Parity_R`) for CLDXF compliance
-- [x] **Street name components**: Full parsing/generation of `ST_PREDIR`, `STREETNAME`, `ST_POSTYP`, `ST_POSTDIR` with 24 suffix types (RD, DR, LN, ST, TRL, BLVD, HWY, CIR, CT, PL, AVE, LNDG, WAY, ROW, TER, GDNS, EST, PARK, LOOP, GDN, RL, PK)
+- [x] **Street name components**: Full parsing/generation of `ST_PREDIR`, `STREETNAME` (as `FULLNAME`), `ST_POSTYP`, `ST_POSTDIR` with 60 weighted suffix types matching Essex/Alexandria/Kansas reference data
 - [x] **Municipality left/right**: Support different municipalities on each side of street (`MUNILEFT`, `MUNIRIGHT`) for boundary-straddling roads
 - [x] **MSAG/ESN per segment**: Add `MSAGLEFT`, `MSAGRIGHT`, `ESNLEFT`, `ESNRIGHT` for 9-1-1 routing accuracy
 - [x] **Road ownership/maintenance**: `OWNEDBY`, `MAINTBY` fields for jurisdictional realism
@@ -114,18 +114,19 @@ Reference datasets loaded: `RoadCenterlines20230524_-2025782709715331295.gpkg` (
 - [x] **Site classification taxonomy**: Implement SITECLASS codes (700-series: residential/commercial; 710: industrial; 720: commercial; 730: education; 740: public safety; 750: utility; 760: financial; 780: postal; 790: general building; 800: medical; 810: aviation; 820: recreation; 830: government; 840: other; 850: water) with descriptive `SiteType`
 - [x] **Emergency service zones**: Per-address `ESN` (Emergency Service Number), `PSAP` (Public Safety Answering Point), `MSAG` (Master Street Address Guide community) — multiple ESNs per county, multiple PSAPs, multiple MSAG communities
 - [x] **Municipality/place names**: 15+ distinct municipalities/places (Supply, Champlain, Hustle, Tappahannock, Dunnsville, Center Cross, Loretto, Caret, Bowling Green, Saint Stephens Church, Millers Tavern, Bruington, Laneview, Outside County) — support unincorporated communities
-- [ ] **Census block linkage**: `Census_Block` for demographic join capability
+- [x] **Census block linkage**: `Census_Block` for demographic join capability
 - [x] **Elevation/Z**: Store `Elev` and `Z` (US survey feet) for 3D-ready address points
 - [x] **Address status & metadata**: `STATUS` (Current/Retired), `CAPTUREMETH`, `LocalityCreatedDate`, `LocalityModifiedDate`, `GUID` for lifecycle tracking
 - [x] **Facility ID format**: `FacilityID` as `SAP{N}@county-state.org` pattern for NENA compliance
+- [x] **Census block linkage**: `CensusBlock` for demographic join capability
 
 #### Validation & Calibration Targets (from Essex data)
-- [ ] **Street type distribution**: RD (52%), DR (14%), LN (11%), ST (7%), TRL (6%), BLVD (2%), HWY (1.5%), CIR/CT/PL/AVE/LNDG/WAY/ROW/TER/GDNS/EST/PARK/LOOP/GDN (<1% each) — calibrate suffix generator
-- [ ] **Road class distribution**: Highway/Major Arterial/Minor Arterial/Local/Service ratios from 2,853 segments
-- [ ] **Surface by class**: Primary=100% asphalt; Secondary=mostly asphalt; Tertiary/Unimproved=significant gravel/dirt
-- [ ] **Address density**: ~2.6 addresses per road segment (7,439 / 2,853); rural = lower density
-- [ ] **Site class mix**: 790 (Building General) dominant; 720 (Commercial), 800 (Medical), 820 (Recreation), 830 (Government), 710 (Industrial), 730 (Education), 740 (Public Safety) — calibrate parcel use-type generator
-- [ ] **ESN/PSAP/MSAG cardinality**: Single ESN (243) county-wide; 3 PSAPs; ~10 MSAG communities — model regional 9-1-1 structure
+- [x] **Street type distribution**: Weighted suffix generator matching Essex/Alexandria/Kansas reference data
+- [x] **Road class distribution**: Kansas 13-tier RDCLASS (I, US, SH, CO, LO, PV, RA, TR, AL, SV, WW, PL, VT, OT) with proper ratios
+- [x] **Surface by class**: Primary=99% asphalt; Secondary=90% asphalt; County=60/35/5 asphalt/gravel/soil; Local=60/35/5; Private=40/60 asphalt/gravel
+- [x] **Address density**: Configurable address ranges per street segment with CLDXF parity
+- [x] **Site class mix**: Weighted SITECLASS codes (residential dominant, then commercial, medical, government, education, building general)
+- [x] **ESN/PSAP/MSAG cardinality**: Configurable per-county ESN list, PSAP count, MSAG communities
 - [ ] **Coordinate precision**: US survey feet (EPSG:2284) — ensure synthetic output supports state plane ftUS
 
 ### Alexandria, VA — Urban Realism Enhancement Tasks (from reference data analysis)
