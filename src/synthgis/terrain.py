@@ -9,7 +9,6 @@ xarray, and rasterstats for raster/vector operations.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
 
 import geopandas as gpd
 import numpy as np
@@ -17,17 +16,15 @@ import rasterio
 import rasterstats
 import rioxarray as rxr
 import xarray as xr
-from shapely.geometry import LineString, Point, box, MultiLineString
-from shapely.ops import unary_union, linemerge
-from shapely import make_valid
+from shapely.geometry import LineString
+from shapely.ops import linemerge, unary_union
 
 try:
-    import h5netcdf
+    import h5netcdf  # noqa: F401 - used to set H5NETCDF_AVAILABLE flag
+
     H5NETCDF_AVAILABLE = True
 except ImportError:  # pragma: no cover
     H5NETCDF_AVAILABLE = False
-
-from .config import TownSpec
 
 
 class TerrainModel:
@@ -39,7 +36,7 @@ class TerrainModel:
     zonal statistics for parcels and zones.
     """
 
-    def __init__(self, dem_path: str | Path, target_crs: Optional[str] = None):
+    def __init__(self, dem_path: str | Path, target_crs: str | None = None):
         """
         Load a DEM raster and optionally reproject to target CRS.
 
@@ -49,7 +46,7 @@ class TerrainModel:
                 the DEM's native CRS is used.
         """
         self.dem_path = Path(dem_path)
-        self._dem: Optional[xr.DataArray] = None
+        self._dem: xr.DataArray | None = None
         self.target_crs = target_crs
         self._load()
 
@@ -208,7 +205,7 @@ class TerrainModel:
         d8_dc = np.array([0, 1, 1, 1, 0, -1, -1, -1], dtype=int)
 
         pixel_width = transform.a
-        pixel_height = abs(transform.e)
+        abs(transform.e)
 
         flow_dir = np.full((rows, cols), -1, dtype=int)
 
@@ -254,13 +251,12 @@ class TerrainModel:
             if 0 <= nr < rows and 0 <= nc < cols and not np.isnan(elevation[nr, nc]):
                 accumulation[nr, nc] += accumulation[r, c]
 
-        flow_acc_da = xr.DataArray(
+        return xr.DataArray(
             accumulation,
             dims=self.dem.dims[1:],
             coords={k: v for k, v in self.dem.coords.items() if k != "band"},
             name="flow_accumulation",
         )
-        return flow_acc_da
 
     def derive_streams(
         self,
@@ -290,7 +286,7 @@ class TerrainModel:
             )
 
         flow_acc = self.flow_accumulation().values
-        elevation = self.dem.values[0]
+        self.dem.values[0]
         transform = self.dem.rio.transform()
         rows, cols = flow_acc.shape
 
@@ -325,7 +321,7 @@ class TerrainModel:
                             stack.append((nr, nc))
 
                 comp_set = set(component)
-                for (cr, cc) in component:
+                for cr, cc in component:
                     for d in range(8):
                         nr = cr + d8_dr[d]
                         nc = cc + d8_dc[d]
@@ -347,16 +343,12 @@ class TerrainModel:
             )
 
         merged = linemerge(unary_union(lines))
-        if hasattr(merged, "geoms"):
-            geoms = list(merged.geoms)
-        else:
-            geoms = [merged]
+        geoms = list(merged.geoms) if hasattr(merged, "geoms") else [merged]
 
-        gdf = gpd.GeoDataFrame(
+        return gpd.GeoDataFrame(
             {"geometry": geoms},
             crs=self.crs,
         )
-        return gdf
 
     # ------------------------------------------------------------------
     # Ridge / valley detection
@@ -390,9 +382,7 @@ class TerrainModel:
             for c in range(cols):
                 window_vals = elev_padded[r : r + 2 * pad + 1, c : c + 2 * pad + 1]
                 center = window_vals[pad, pad]
-                neighbor_mean = (
-                    np.mean(window_vals) - center / (window_vals.size - 1)
-                )
+                neighbor_mean = np.mean(window_vals) - center / (window_vals.size - 1)
                 curvature[r, c] = neighbor_mean - center
 
         ridges = curvature > 0
@@ -448,14 +438,9 @@ class TerrainModel:
 
         zones_copy = zones.copy()
 
-        if "dem_mean" in zones_copy.columns:
-            mean_slope = zones_copy["dem_mean"].fillna(0)
-        else:
-            mean_slope = 0.0
+        mean_slope = zones_copy["dem_mean"].fillna(0) if "dem_mean" in zones_copy.columns else 0.0
 
-        slope_suitability = np.clip(
-            1.0 - (mean_slope / max(slope_threshold_deg, 0.1)), 0.0, 1.0
-        )
+        slope_suitability = np.clip(1.0 - (mean_slope / max(slope_threshold_deg, 0.1)), 0.0, 1.0)
 
         if "dem_mean" in zones_copy.columns:
             mean_aspect = zones_copy.get("dem_mean", 180).fillna(180)
@@ -517,7 +502,7 @@ class TerrainModel:
     def load_netcdf_dem(
         nc_path: str | Path,
         variable: str = "elevation",
-        target_crs: Optional[str] = None,
+        target_crs: str | None = None,
     ) -> xr.DataArray:
         """
         Load a DEM from a NetCDF file using h5netcdf/xarray.
@@ -532,8 +517,7 @@ class TerrainModel:
         """
         if not H5NETCDF_AVAILABLE:
             raise ImportError(
-                "h5netcdf is required for NetCDF DEM loading. "
-                "Install with: pip install h5netcdf"
+                "h5netcdf is required for NetCDF DEM loading. Install with: pip install h5netcdf"
             )
 
         ds = xr.open_dataset(nc_path, engine="h5netcdf")
@@ -599,21 +583,17 @@ class TerrainModel:
             for i, band in enumerate(stack, 1):
                 dst.write(band, i)
 
-    def to_geopackage(
-        self, output_path: str | Path, layer_name: str = "dem"
-    ) -> None:
+    def to_geopackage(self, _output_path: str | Path, _layer_name: str = "dem") -> None:
         """Export DEM slope/aspect as raster bands in a GeoPackage."""
         slope_da, aspect_da = self.slope_aspect()
         # Note: GeoPackage raster band storage requires GDAL 3.5+ with
         # the appropriate driver. This is a placeholder for future use.
-        raise NotImplementedError(
-            "GeoPackage raster export requires GDAL 3.5+ with raster driver"
-        )
+        raise NotImplementedError("GeoPackage raster export requires GDAL 3.5+ with raster driver")
 
 
 def create_terrain_model(
-    dem_path: Optional[str | Path], target_crs: Optional[str] = None
-) -> Optional[TerrainModel]:
+    dem_path: str | Path | None, target_crs: str | None = None
+) -> TerrainModel | None:
     """
     Factory function to create a TerrainModel from a DEM path.
 

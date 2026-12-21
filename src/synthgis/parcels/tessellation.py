@@ -9,13 +9,8 @@ from __future__ import annotations
 
 import geopandas as gpd
 import momepy
-import numpy as np
-from shapely.geometry import Polygon, MultiPolygon, box
-from shapely.ops import polygonize, unary_union
 from shapely import make_valid, set_precision
-
-from ..config import TownSpec
-from ..seeding import SeedState
+from shapely.ops import polygonize, unary_union
 
 
 def blocks_from_streets(
@@ -33,10 +28,15 @@ def blocks_from_streets(
 
     # Ensure clean topology first
     from ..streets.topology import clean_topology
+
     streets = clean_topology(streets, precision=precision)
 
     # Extract line geometries
-    lines = [geom for geom in streets.geometry if not geom.is_empty and geom.geom_type in ("LineString", "MultiLineString")]
+    lines = [
+        geom
+        for geom in streets.geometry
+        if not geom.is_empty and geom.geom_type in ("LineString", "MultiLineString")
+    ]
 
     # Explode MultiLineStrings
     simple_lines = []
@@ -129,8 +129,8 @@ def _voronoi_tessellation(
     buffer_m: float,
 ) -> gpd.GeoDataFrame:
     """Fallback Voronoi tessellation using shapely."""
-    from shapely.ops import voronoi_diagram
     from shapely.geometry import MultiPoint
+    from shapely.ops import voronoi_diagram
 
     # Get building centroids
     centroids = [geom.centroid for geom in buildings.geometry if not geom.is_empty]
@@ -146,20 +146,22 @@ def _voronoi_tessellation(
 
     # Match cells to buildings
     tess_data = []
-    for i, (building, cell) in enumerate(zip(buildings.geometry, cells)):
+    for i, (_building, cell) in enumerate(zip(buildings.geometry, cells, strict=False)):
         cell = make_valid(cell)
-        tess_data.append({
-            "geometry": cell,
-            "cell_id": i,
-            "building_id": i,
-        })
+        tess_data.append(
+            {
+                "geometry": cell,
+                "cell_id": i,
+                "building_id": i,
+            }
+        )
 
     return gpd.GeoDataFrame(tess_data, crs=buildings.crs)
 
 
 def tessellation_to_parcels(
     tessellation: gpd.GeoDataFrame,
-    streets: gpd.GeoDataFrame,
+    _streets: gpd.GeoDataFrame,
     setback_m: float = 5.0,
 ) -> gpd.GeoDataFrame:
     """
@@ -178,12 +180,14 @@ def tessellation_to_parcels(
         if buildable.is_empty or buildable.area < 50:
             continue
 
-        parcels.append({
-            "geometry": buildable,
-            "cell_id": cell.get("cell_id", len(parcels)),
-            "setback_m": setback_m,
-            "buildable_area": buildable.area,
-        })
+        parcels.append(
+            {
+                "geometry": buildable,
+                "cell_id": cell.get("cell_id", len(parcels)),
+                "setback_m": setback_m,
+                "buildable_area": buildable.area,
+            }
+        )
 
     if not parcels:
         return gpd.GeoDataFrame(columns=["geometry", "cell_id"], crs=tessellation.crs)

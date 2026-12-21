@@ -7,9 +7,9 @@ Modules:
 - zoning: Land use assignment
 """
 
-from .tessellation import generate_morphological_tessellation, blocks_from_streets
-from .subdivision import subdivide_blocks, ParcelConfig
-from .zoning import assign_zoning, ZoningAssigner
+from .subdivision import ParcelConfig, subdivide_blocks
+from .tessellation import blocks_from_streets, generate_morphological_tessellation
+from .zoning import ZoningAssigner, assign_zoning
 
 __all__ = [
     "generate_morphological_tessellation",

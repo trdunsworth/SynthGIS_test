@@ -134,11 +134,11 @@ class PopulationEstimate:
     units_by_type: dict[str, float]
     household_size: float
     vacancy_rate: float
-    population: float                       # units method, central assumptions
+    population: float  # units method, central assumptions
     residential_gfa_sqm: float
     sqm_per_person: float
-    population_floor_area: float            # floor-area method, central density
-    population_low: float                   # sensitivity envelope across methods
+    population_floor_area: float  # floor-area method, central density
+    population_low: float  # sensitivity envelope across methods
     population_high: float
     daytime_population: float | None = None
     daytime_employees: float | None = None
@@ -165,13 +165,18 @@ class PopulationEstimate:
             "residential_gfa_sqm": round(self.residential_gfa_sqm, 1),
             "sqm_per_person": self.sqm_per_person,
             "population_floor_area": round(self.population_floor_area),
-            "daytime_population": (round(self.daytime_population)
-                                   if self.daytime_population is not None else None),
-            "daytime_employees": (round(self.daytime_employees)
-                                  if self.daytime_employees is not None else None),
+            "daytime_population": (
+                round(self.daytime_population) if self.daytime_population is not None else None
+            ),
+            "daytime_employees": (
+                round(self.daytime_employees) if self.daytime_employees is not None else None
+            ),
             "enrolled_students": self.enrolled_students,
-            "feature_daytime_occupancy": (round(self.feature_daytime_occupancy)
-                                          if self.feature_daytime_occupancy is not None else None),
+            "feature_daytime_occupancy": (
+                round(self.feature_daytime_occupancy)
+                if self.feature_daytime_occupancy is not None
+                else None
+            ),
             "assumptions": self.assumptions,
         }
 
@@ -182,7 +187,9 @@ class PopulationEstimate:
             "population_estimate": str(d["population"]),
             "population_low": str(d["population_low"]),
             "population_high": str(d["population_high"]),
-            "population_method": "units (primary) + floor-area cross-check; see population_assumptions",
+            "population_method": (
+                "units (primary) + floor-area cross-check; see population_assumptions"
+            ),
             "residential_buildings": str(d["residential_buildings"]),
             "residential_units": str(d["residential_units"]),
             "household_size_assumed": str(self.household_size),
@@ -199,10 +206,7 @@ def _gfa(gdf: gpd.GeoDataFrame) -> float:
     """Gross floor area: footprint area × floors (falls back to geometry)."""
     if len(gdf) == 0:
         return 0.0
-    if "building_area" in gdf.columns:
-        areas = gdf["building_area"].fillna(0)
-    else:
-        areas = gdf.geometry.area
+    areas = gdf["building_area"].fillna(0) if "building_area" in gdf.columns else gdf.geometry.area
     floors = gdf["floors"].fillna(1) if "floors" in gdf.columns else 1
     return float((areas * floors).sum())
 
@@ -279,7 +283,11 @@ def estimate_population(
         for _, row in res.iterrows():
             area = row.get("building_area")
             if area is None or (isinstance(area, float) and area != area):
-                area = row.geometry.area if hasattr(row, "geometry") and row.geometry is not None else 0.0
+                area = (
+                    row.geometry.area
+                    if hasattr(row, "geometry") and row.geometry is not None
+                    else 0.0
+                )
             gfa += float(area or 0.0) * _residential_floor_portion(row)
     pop_fa = gfa / sqm_per_person if sqm_per_person else 0.0
     pop_fa_low = gfa / sqm_per_person_range[1] if sqm_per_person_range[1] else 0.0
@@ -300,9 +308,16 @@ def estimate_population(
                 for _, row in sub.iterrows():
                     area = row.get("building_area")
                     if area is None or (isinstance(area, float) and area != area):
-                        area = row.geometry.area if hasattr(row, "geometry") and row.geometry is not None else 0.0
-                    floors = (_commercial_floor_portion(row) if _is_mixed_use(row)
-                              else int(row.get("floors") or 1))
+                        area = (
+                            row.geometry.area
+                            if hasattr(row, "geometry") and row.geometry is not None
+                            else 0.0
+                        )
+                    floors = (
+                        _commercial_floor_portion(row)
+                        if _is_mixed_use(row)
+                        else int(row.get("floors") or 1)
+                    )
                     zone_gfa += float(area or 0.0) * floors
                 has_nonres = True
                 employees += zone_gfa / dens
@@ -339,14 +354,22 @@ def estimate_population(
         enrolled_students=students,
         feature_daytime_occupancy=feature_daytime,
         assumptions={
-            "units_method": "nominal units by building_type/floors (house/townhouse=1, duplex=2, apartment=4/floor; mixed-use counts residential floors only; dormitories count beds/household_size)",
+            "units_method": (
+                "nominal units by building_type/floors "
+                "(house/townhouse=1, duplex=2, apartment=4/floor; "
+                "mixed-use counts residential floors only; "
+                "dormitories count beds/household_size)"
+            ),
             "household_size": household_size,
             "household_size_range": list(household_size_range),
             "vacancy_rate": vacancy_rate,
             "sqm_per_person": sqm_per_person,
             "sqm_per_person_range": list(sqm_per_person_range),
             "sqm_per_employee": densities,
-            "envelope": "low=min(units@hh_low, floorarea@sqm_high); high=max(units@hh_high, floorarea@sqm_low)",
+            "envelope": (
+                "low=min(units@hh_low, floorarea@sqm_high); "
+                "high=max(units@hh_high, floorarea@sqm_low)"
+            ),
         },
     )
 
@@ -398,8 +421,7 @@ def calibrate_population(
     cap = max(1, int(max_residential_floors))
 
     df = buildings.copy().reset_index(drop=True)
-    for col, default in (("mixed_use", False), ("residential_floors", 0),
-                         ("commercial_floors", 0)):
+    for col, default in (("mixed_use", False), ("residential_floors", 0), ("commercial_floors", 0)):
         if col not in df.columns:
             df[col] = default
 
@@ -416,7 +438,9 @@ def calibrate_population(
     def _estimate_pop() -> float:
         """Return the current estimated population from the working DataFrame."""
         return estimate_population(
-            df, household_size=household_size, vacancy_rate=vacancy_rate,
+            df,
+            household_size=household_size,
+            vacancy_rate=vacancy_rate,
             sqm_per_person=sqm_per_person,
         ).population
 
@@ -466,12 +490,21 @@ def calibrate_population(
 
             removed = 0.0
             # Stage 1: trim floors (apartment / mixed-use residential portion)
-            for i in _shuffled(_rows(lambda r: (str(r.get("building_type")) == "apartment" and int(r.get("floors") or 1) > 1)
-                                     or (_is_mixed_use(r) and int(r.get("residential_floors") or 0) > 1))):
+            for i in _shuffled(
+                _rows(
+                    lambda r: (
+                        (
+                            str(r.get("building_type")) == "apartment"
+                            and int(r.get("floors") or 1) > 1
+                        )
+                        or (_is_mixed_use(r) and int(r.get("residential_floors") or 0) > 1)
+                    )
+                )
+            ):
                 if removed >= need:
                     break
 
-                def _trim(j):
+                def _trim(j, df=df):
                     """Reduce residential_floors and floors by one on row ``j``."""
                     r = df.iloc[j]
                     if _is_mixed_use(r):
@@ -479,16 +512,24 @@ def calibrate_population(
                         df.at[df.index[j], "floors"] = int(r["floors"]) - 1
                     else:
                         df.at[df.index[j], "floors"] = int(r["floors"]) - 1
+
                 removed += _apply(i, _trim, "floors_trimmed")
 
             # Stage 2: downgrade types
             if removed < need:
-                for i in _shuffled(_rows(lambda r: str(r.get("building_type")) in ("apartment", "duplex") or _is_mixed_use(r))):
+                for i in _shuffled(
+                    _rows(
+                        lambda r: (
+                            str(r.get("building_type")) in ("apartment", "duplex")
+                            or _is_mixed_use(r)
+                        )
+                    )
+                ):
                     if removed >= need:
                         break
                     bt = str(df.iloc[i].get("building_type"))
 
-                    def _down(j, bt=bt):
+                    def _down(j, bt=bt, df=df):
                         """Downgrade the building type on row 'j' to reduce unit count."""
                         idx = df.index[j]
                         if bt == "apartment":
@@ -506,12 +547,15 @@ def calibrate_population(
                             df.at[idx, "residential_floors"] = 0
                             df.at[idx, "commercial_floors"] = comm
                             df.at[idx, "floors"] = comm
+
                     removed += _apply(i, _down, "downgraded")
 
             # Stage 3: drop surplus single-unit buildings (parcels remain)
             if removed < need:
                 drop_idx = []
-                for i in _shuffled(_rows(lambda r: str(r.get("building_type")) in ("house", "townhouse", "duplex"))):
+                for i in _shuffled(
+                    _rows(lambda r: str(r.get("building_type")) in ("house", "townhouse", "duplex"))
+                ):
                     if removed >= need:
                         break
                     removed += _contribution(i)
@@ -547,12 +591,21 @@ def calibrate_population(
                 return 0.0
 
             # Stage 1: add floors (apartment / mixed-use)
-            for i in _shuffled(_rows(lambda r: (str(r.get("building_type")) == "apartment" and int(r.get("floors") or 1) < cap)
-                                     or (_is_mixed_use(r) and int(r.get("residential_floors") or 0) < cap))):
+            for i in _shuffled(
+                _rows(
+                    lambda r: (
+                        (
+                            str(r.get("building_type")) == "apartment"
+                            and int(r.get("floors") or 1) < cap
+                        )
+                        or (_is_mixed_use(r) and int(r.get("residential_floors") or 0) < cap)
+                    )
+                )
+            ):
                 if gained_total >= need:
                     break
 
-                def _raise(j):
+                def _raise(j, df=df):
                     """Increase floors by one on row ``j`` (residential or mixed-use)."""
                     r = df.iloc[j]
                     idx = df.index[j]
@@ -561,20 +614,24 @@ def calibrate_population(
                         df.at[idx, "floors"] = int(r["floors"]) + 1
                     else:
                         df.at[idx, "floors"] = int(r["floors"]) + 1
+
                 gained_total += _apply_up(i, _raise, "floors_added")
 
             # Stage 2: house/townhouse -> duplex
             if gained_total < need:
-                for i in _shuffled(_rows(lambda r: str(r.get("building_type")) in ("house", "townhouse"))):
+                for i in _shuffled(
+                    _rows(lambda r: str(r.get("building_type")) in ("house", "townhouse"))
+                ):
                     if gained_total >= need:
                         break
 
-                    def _up2(j):
+                    def _up2(j, df=df):
                         """Upgrade a house/townhouse to a duplex on row ``j``."""
                         idx = df.index[j]
                         df.at[idx, "building_type"] = "duplex"
                         df.at[idx, "mixed_use"] = False
                         df.at[idx, "residential_floors"] = int(df.iloc[j].get("floors") or 1)
+
                     gained_total += _apply_up(i, _up2, "upgraded_to_duplex")
 
             # Stage 3: duplex -> apartment
@@ -583,23 +640,30 @@ def calibrate_population(
                     if gained_total >= need:
                         break
 
-                    def _up3(j):
+                    def _up3(j, df=df):
                         """Upgrade a duplex to an apartment on row ``j``."""
                         idx = df.index[j]
                         df.at[idx, "building_type"] = "apartment"
                         df.at[idx, "floors"] = max(int(df.iloc[j].get("floors") or 1), min(cap, 2))
                         df.at[idx, "residential_floors"] = int(df.at[idx, "floors"])
+
                     gained_total += _apply_up(i, _up3, "upgraded_to_apartment")
 
             # Stage 4 (optional): retail -> mixed-use
             if gained_total < need and allow_mixed_conversion:
-                for i in _shuffled(_rows(lambda r: str(r.get("zone_type")) == "commercial"
-                                         and str(r.get("building_type")) == "retail"
-                                         and not _is_mixed_use(r))):
+                for i in _shuffled(
+                    _rows(
+                        lambda r: (
+                            str(r.get("zone_type")) == "commercial"
+                            and str(r.get("building_type")) == "retail"
+                            and not _is_mixed_use(r)
+                        )
+                    )
+                ):
                     if gained_total >= need:
                         break
 
-                    def _up4(j):
+                    def _up4(j, df=df):
                         """Convert a retail building to mixed-use on row ``j``."""
                         idx = df.index[j]
                         res_f = min(cap, 2)
@@ -608,13 +672,16 @@ def calibrate_population(
                         df.at[idx, "commercial_floors"] = 1
                         df.at[idx, "residential_floors"] = res_f
                         df.at[idx, "floors"] = 1 + res_f
+
                     gained_total += _apply_up(i, _up4, "converted_to_mixed_use")
 
         if changed == 0:
             break  # stock exhausted: cannot span the target
 
     final_est = estimate_population(
-        df, household_size=household_size, vacancy_rate=vacancy_rate,
+        df,
+        household_size=household_size,
+        vacancy_rate=vacancy_rate,
         sqm_per_person=sqm_per_person,
     )
     met = abs(final_est.population - target) <= tolerance * target

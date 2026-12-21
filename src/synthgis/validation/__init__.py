@@ -8,8 +8,8 @@ Modules:
 """
 
 from .qc_sql import QC_CHECKS, run_qc_checks
-from .topology import validate_all_topology, TopologyValidator
-from .schema import validate_schema_compliance, SchemaValidator
+from .schema import SchemaValidator, validate_schema_compliance
+from .topology import TopologyValidator, validate_all_topology
 
 __all__ = [
     "QC_CHECKS",

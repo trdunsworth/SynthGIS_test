@@ -33,7 +33,6 @@ QC_CHECKS: dict[str, str] = {
         ) b
         WHERE NOT ST_IsValid(geom);
     """,
-
     # Duplicate NGUIDs
     "rcl_duplicate_nguid": """
         SELECT nguid, COUNT(*) as cnt
@@ -56,7 +55,6 @@ QC_CHECKS: dict[str, str] = {
         ) b
         GROUP BY layer, nguid HAVING COUNT(*) > 1;
     """,
-
     # School-specific checks
     "school_geometry_valid": """
         SELECT nguid, name, school_type
@@ -78,7 +76,6 @@ QC_CHECKS: dict[str, str] = {
            OR dateupdate IS NULL
            OR geom IS NULL;
     """,
-
     # Address range direction & parity
     "rcl_address_range_direction": """
         SELECT rcl_id, nguid, street_name,
@@ -98,7 +95,6 @@ QC_CHECKS: dict[str, str] = {
            OR (parity_right = 'E' AND (from_address_right % 2 <> 0 OR to_address_right % 2 <> 0))
            OR (parity_right = 'O' AND (from_address_right % 2 = 0 OR to_address_right % 2 = 0));
     """,
-
     # Address point placement
     "ssap_near_street": """
         SELECT a.point_id, a.nguid, a.address_number, a.street_name,
@@ -131,7 +127,6 @@ QC_CHECKS: dict[str, str] = {
            OR (ST_Azimuth(ST_StartPoint(r.geom), ST_EndPoint(r.geom)) >= 3.14159
                AND a.address_number % 2 = 1 AND r.parity_right = 'E');
     """,
-
     # Boundary topology
     "boundary_gaps_provisioning": """
         -- Check for gaps in provisioning boundary coverage
@@ -173,7 +168,6 @@ QC_CHECKS: dict[str, str] = {
         ) p
         WHERE NOT ST_Within(b.geom, p.geom);
     """,
-
     # Centerline topology
     "rcl_disconnected_segments": """
         SELECT r.rcl_id, r.nguid, r.street_name
@@ -192,9 +186,17 @@ QC_CHECKS: dict[str, str] = {
         FROM ng911_road_centerlines r
         WHERE r.road_class NOT IN ('LO', 'PV')
           AND (
-              NOT EXISTS (SELECT 1 FROM ng911_road_centerlines o WHERE ST_Touches(ST_StartPoint(r.geom), o.geom) AND r.rcl_id <> o.rcl_id)
+              NOT EXISTS (
+                  SELECT 1 FROM ng911_road_centerlines o
+                  WHERE ST_Touches(ST_StartPoint(r.geom), o.geom)
+                    AND r.rcl_id <> o.rcl_id
+              )
               OR
-              NOT EXISTS (SELECT 1 FROM ng911_road_centerlines o WHERE ST_Touches(ST_EndPoint(r.geom), o.geom) AND r.rcl_id <> o.rcl_id)
+              NOT EXISTS (
+                  SELECT 1 FROM ng911_road_centerlines o
+                  WHERE ST_Touches(ST_EndPoint(r.geom), o.geom)
+                    AND r.rcl_id <> o.rcl_id
+              )
           );
     """,
     "rcl_split_at_boundaries": """
@@ -204,7 +206,6 @@ QC_CHECKS: dict[str, str] = {
         GROUP BY r.rcl_id, r.nguid, r.street_name
         HAVING COUNT(*) = 1 AND ST_Crosses(r.geom, ST_Boundary(p.geom));
     """,
-
     # Required field completeness
     "rcl_required_fields": """
         SELECT rcl_id, nguid
@@ -230,11 +231,16 @@ QC_CHECKS: dict[str, str] = {
     "boundary_required_fields": """
         SELECT layer, nguid
         FROM (
-            SELECT 'psap' as layer, nguid, name, serviceurn, state, county, dateupdate, geom FROM ng911_psap_polygon
-            UNION ALL SELECT 'fire', nguid, name, serviceurn, state, county, dateupdate, geom FROM ng911_fire_polygon
-            UNION ALL SELECT 'police', nguid, name, serviceurn, state, county, dateupdate, geom FROM ng911_police_polygon
-            UNION ALL SELECT 'ems', nguid, name, serviceurn, state, county, dateupdate, geom FROM ng911_ems_polygon
-            UNION ALL SELECT 'provisioning', nguid, name, serviceurn, state, county, dateupdate, geom FROM ng911_provisioning_polygon
+        SELECT 'psap' as layer, nguid, name, serviceurn, state, county,
+               dateupdate, geom FROM ng911_psap_polygon
+        UNION ALL SELECT 'fire', nguid, name, serviceurn, state, county,
+               dateupdate, geom FROM ng911_fire_polygon
+        UNION ALL SELECT 'police', nguid, name, serviceurn, state, county,
+               dateupdate, geom FROM ng911_police_polygon
+        UNION ALL SELECT 'ems', nguid, name, serviceurn, state, county,
+               dateupdate, geom FROM ng911_ems_polygon
+        UNION ALL SELECT 'provisioning', nguid, name, serviceurn, state,
+               county, dateupdate, geom FROM ng911_provisioning_polygon
         ) b
         WHERE nguid IS NULL
            OR name IS NULL
@@ -244,7 +250,6 @@ QC_CHECKS: dict[str, str] = {
            OR dateupdate IS NULL
            OR geom IS NULL;
     """,
-
     # CLDXF field validation
     "rcl_clxdf_street_name_parts": """
         SELECT rcl_id, nguid, street_name,
@@ -252,9 +257,16 @@ QC_CHECKS: dict[str, str] = {
         FROM ng911_road_centerlines
         WHERE street_name IS NOT NULL
           AND (st_predir NOT IN ('N','S','E','W','NE','NW','SE','SW') OR st_predir IS NULL)
-          AND (st_postyp NOT IN ('St','Ave','Blvd','Dr','Rd','Ln','Ct','Pl','Way','Trl','Cir','Loop','Byp','Pkwy','Expy','Fwy','Hwy','Tpke','Ter','Row','Walk','Path','Pass','Crossing','Xing') OR st_postyp IS NULL);
+          AND (
+              st_postyp NOT IN (
+                  'St', 'Ave', 'Blvd', 'Dr', 'Rd', 'Ln', 'Ct', 'Pl', 'Way',
+                  'Trl', 'Cir', 'Loop', 'Byp', 'Pkwy', 'Expy', 'Fwy', 'Hwy',
+                  'Tpke', 'Ter', 'Row', 'Walk', 'Path', 'Pass', 'Crossing',
+                  'Xing'
+              )
+              OR st_postyp IS NULL
+          );
     """,
-
     # Address range gaps/overlaps
     "rcl_address_range_overlaps": """
         SELECT r1.rcl_id, r1.nguid, r1.street_name, r1.inc_muni,
@@ -268,7 +280,6 @@ QC_CHECKS: dict[str, str] = {
          AND r1.from_address_left <= r2.to_address_left
          AND r1.to_address_left >= r2.from_address_left;
     """,
-
     # DateUpdate currency
     "all_layers_dateupdate_populated": """
         SELECT 'rcl' as layer, COUNT(*) as missing_dateupdate

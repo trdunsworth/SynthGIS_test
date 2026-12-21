@@ -7,11 +7,9 @@ interpolate_address_point, and generate_address_points_for_segment.
 
 from __future__ import annotations
 
-from shapely.geometry import LineString, Point
-
 import geopandas as gpd
 import numpy as np
-import pytest
+from shapely.geometry import LineString, Point
 
 from synthgis.streets.addressing import (
     AddressRange,
@@ -22,8 +20,8 @@ from synthgis.streets.addressing import (
     interpolate_address_point,
 )
 
-
 # ─── AddressRange tests ─────────────────────────────────────────────────────
+
 
 def test_address_range_contains_even():
     r = AddressRange(from_addr=100, to_addr=110, parity=Parity.EVEN)
@@ -31,7 +29,7 @@ def test_address_range_contains_even():
     assert r.contains(102)
     assert r.contains(110)
     assert not r.contains(101)  # odd
-    assert not r.contains(99)   # below range
+    assert not r.contains(99)  # below range
     assert not r.contains(111)  # above range
 
 
@@ -78,6 +76,7 @@ def test_address_range_next_address_odd():
 
 # ─── StreetAddressRanges tests ──────────────────────────────────────────────
 
+
 def test_street_address_ranges_get_side():
     left = AddressRange(from_addr=100, to_addr=200, parity=Parity.EVEN)
     right = AddressRange(from_addr=101, to_addr=201, parity=Parity.ODD)
@@ -88,9 +87,10 @@ def test_street_address_ranges_get_side():
 
 # ─── interpolate_address_point tests ────────────────────────────────────────
 
+
 def test_interpolate_address_point_in_range():
     line = LineString([(0, 0), (100, 0)])
-    ranges = StreetAddressRanges(
+    StreetAddressRanges(
         left=AddressRange(from_addr=100, to_addr=200, parity=Parity.EVEN),
         right=AddressRange(from_addr=101, to_addr=201, parity=Parity.ODD),
     )
@@ -127,9 +127,9 @@ def test_interpolate_address_point_offset_side():
 
 # ─── assign_address_ranges tests ────────────────────────────────────────────
 
+
 def test_assign_address_ranges_empty():
     """assign_address_ranges should add address range columns."""
-    from synthgis.config import TownSpec
     from synthgis.seeding import SeedState
 
     spec = TownSpec(
@@ -139,8 +139,10 @@ def test_assign_address_ranges_empty():
         street_hierarchy=StreetHierarchyConfig_for_test(),
         zoning=ZoningConfig_for_test(),
         addressing=AddressingConfig(
-            scheme=AddressingScheme.GRID_QUADRANT, quadrant_origin="center",
-            base_interval=100, parity="even_odd",
+            scheme=AddressingScheme.GRID_QUADRANT,
+            quadrant_origin="center",
+            base_interval=100,
+            parity="even_odd",
         ),
         seed=42,
     )
@@ -148,9 +150,10 @@ def test_assign_address_ranges_empty():
     blocks = gpd.GeoDataFrame(columns=["geometry"], crs="EPSG:2263")
     # Need at least one street with St_Name for grouping
     from shapely.geometry import LineString
-    streets = gpd.GeoDataFrame([{
-        "St_Name": "Main", "geometry": LineString([(0, 0), (100, 0)])
-    }], crs="EPSG:2263")
+
+    streets = gpd.GeoDataFrame(
+        [{"St_Name": "Main", "geometry": LineString([(0, 0), (100, 0)])}], crs="EPSG:2263"
+    )
     result = assign_address_ranges(streets, blocks, spec, seed_state)
     assert "FromAddr_L" in result.columns
     assert "ToAddr_L" in result.columns
@@ -162,10 +165,17 @@ def test_assign_address_ranges_empty():
 
 # Helpers for minimal spec in tests
 from synthgis.config import (  # noqa: E402
-    AddressingConfig, AddressingScheme, CRSConfig, ExtentConfig,
-    MetadataConfig, OperationalConfig, OutputConfig,
-    RoadClass, StreetHierarchyConfig, StreetHierarchyLevelConfig,
-    TownSpec, ZoningConfig, ZoningTypeConfig,
+    AddressingConfig,
+    AddressingScheme,
+    CRSConfig,
+    ExtentConfig,
+    MetadataConfig,
+    RoadClass,
+    StreetHierarchyConfig,
+    StreetHierarchyLevelConfig,
+    TownSpec,
+    ZoningConfig,
+    ZoningTypeConfig,
 )
 
 
@@ -176,16 +186,28 @@ def ExtentConfig_for_test():
 def StreetHierarchyConfig_for_test():
     return StreetHierarchyConfig(
         arterial=StreetHierarchyLevelConfig(
-            target_length_km=5, spacing_m=500, road_class=RoadClass.STATE_HIGHWAY, speed_mph=45,
+            target_length_km=5,
+            spacing_m=500,
+            road_class=RoadClass.STATE_HIGHWAY,
+            speed_mph=45,
         ),
         collector=StreetHierarchyLevelConfig(
-            target_length_km=10, spacing_m=200, road_class=RoadClass.COUNTY, speed_mph=35,
+            target_length_km=10,
+            spacing_m=200,
+            road_class=RoadClass.COUNTY,
+            speed_mph=35,
         ),
         local=StreetHierarchyLevelConfig(
-            target_length_km=25, spacing_m=100, road_class=RoadClass.LOCAL, speed_mph=25,
+            target_length_km=25,
+            spacing_m=100,
+            road_class=RoadClass.LOCAL,
+            speed_mph=25,
         ),
         cul_de_sac=StreetHierarchyLevelConfig(
-            target_length_km=2, spacing_m=50, road_class=RoadClass.LOCAL, speed_mph=15,
+            target_length_km=2,
+            spacing_m=50,
+            road_class=RoadClass.LOCAL,
+            speed_mph=15,
         ),
     )
 
@@ -193,27 +215,42 @@ def StreetHierarchyConfig_for_test():
 def ZoningConfig_for_test():
     return ZoningConfig(
         residential=ZoningTypeConfig(
-            proportion=0.7, min_parcel_sqm=400, max_parcel_sqm=2000,
-            setback_m=6, building_coverage=0.35, floors=[1, 2],
+            proportion=0.7,
+            min_parcel_sqm=400,
+            max_parcel_sqm=2000,
+            setback_m=6,
+            building_coverage=0.35,
+            floors=[1, 2],
         ),
         commercial=ZoningTypeConfig(
-            proportion=0.2, min_parcel_sqm=1000, max_parcel_sqm=10000,
-            setback_m=10, building_coverage=0.5, floors=[1, 3],
+            proportion=0.2,
+            min_parcel_sqm=1000,
+            max_parcel_sqm=10000,
+            setback_m=10,
+            building_coverage=0.5,
+            floors=[1, 3],
         ),
         industrial=ZoningTypeConfig(
-            proportion=0.05, min_parcel_sqm=5000, max_parcel_sqm=50000,
-            setback_m=15, building_coverage=0.6, floors=[1, 2],
+            proportion=0.05,
+            min_parcel_sqm=5000,
+            max_parcel_sqm=50000,
+            setback_m=15,
+            building_coverage=0.6,
+            floors=[1, 2],
         ),
         civic=ZoningTypeConfig(
-            proportion=0.05, min_parcel_sqm=2000, max_parcel_sqm=20000,
-            setback_m=10, building_coverage=0.4, floors=[1, 3],
+            proportion=0.05,
+            min_parcel_sqm=2000,
+            max_parcel_sqm=20000,
+            setback_m=10,
+            building_coverage=0.4,
+            floors=[1, 3],
         ),
     )
 
 
 def test_assign_address_ranges_adds_columns(sample_streets):
     """assign_address_ranges should add address range columns."""
-    from synthgis.config import TownSpec
     from synthgis.seeding import SeedState
 
     spec = TownSpec(
@@ -223,8 +260,10 @@ def test_assign_address_ranges_adds_columns(sample_streets):
         street_hierarchy=StreetHierarchyConfig_for_test(),
         zoning=ZoningConfig_for_test(),
         addressing=AddressingConfig(
-            scheme=AddressingScheme.GRID_QUADRANT, quadrant_origin="center",
-            base_interval=100, parity="even_odd",
+            scheme=AddressingScheme.GRID_QUADRANT,
+            quadrant_origin="center",
+            base_interval=100,
+            parity="even_odd",
         ),
         seed=42,
     )
@@ -241,18 +280,29 @@ def test_assign_address_ranges_adds_columns(sample_streets):
 
 # ─── generate_address_points_for_segment tests ──────────────────────────────
 
+
 def test_generate_address_points_for_segment_zero_range():
     """A segment with reversed address range should produce no points."""
     line = LineString([(0, 0), (100, 0)])
-    row = gpd.GeoDataFrame([{
-        "FromAddr_L": 200, "ToAddr_L": 100,  # reversed range
-        "FromAddr_R": 201, "ToAddr_R": 101,  # reversed range
-        "Parity_L": "E", "Parity_R": "O",
-        "St_Name": "Main", "St_PosTyp": "St",
-        "St_PreDir": None, "St_PreTyp": None,
-        "St_PosDir": None, "geometry": line,
-    }], crs="EPSG:2263").iloc[0]
-    from synthgis.config import TownSpec
+    row = gpd.GeoDataFrame(
+        [
+            {
+                "FromAddr_L": 200,
+                "ToAddr_L": 100,  # reversed range
+                "FromAddr_R": 201,
+                "ToAddr_R": 101,  # reversed range
+                "Parity_L": "E",
+                "Parity_R": "O",
+                "St_Name": "Main",
+                "St_PosTyp": "St",
+                "St_PreDir": None,
+                "St_PreTyp": None,
+                "St_PosDir": None,
+                "geometry": line,
+            }
+        ],
+        crs="EPSG:2263",
+    ).iloc[0]
     spec = TownSpec(
         metadata=MetadataConfig(),
         crs=CRSConfig(),
@@ -268,15 +318,25 @@ def test_generate_address_points_for_segment_zero_range():
 def test_generate_address_points_for_segment_with_range():
     """A segment with address range should produce points."""
     line = LineString([(0, 0), (100, 0)])
-    row = gpd.GeoDataFrame([{
-        "FromAddr_L": 100, "ToAddr_L": 110,
-        "FromAddr_R": 101, "ToAddr_R": 111,
-        "Parity_L": "E", "Parity_R": "O",
-        "St_Name": "Main", "St_PosTyp": "St",
-        "St_PreDir": None, "St_PreTyp": None,
-        "St_PosDir": None, "geometry": line,
-    }], crs="EPSG:2263").iloc[0]
-    from synthgis.config import TownSpec
+    row = gpd.GeoDataFrame(
+        [
+            {
+                "FromAddr_L": 100,
+                "ToAddr_L": 110,
+                "FromAddr_R": 101,
+                "ToAddr_R": 111,
+                "Parity_L": "E",
+                "Parity_R": "O",
+                "St_Name": "Main",
+                "St_PosTyp": "St",
+                "St_PreDir": None,
+                "St_PreTyp": None,
+                "St_PosDir": None,
+                "geometry": line,
+            }
+        ],
+        crs="EPSG:2263",
+    ).iloc[0]
     spec = TownSpec(
         metadata=MetadataConfig(),
         crs=CRSConfig(),

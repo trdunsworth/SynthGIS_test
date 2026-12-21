@@ -10,11 +10,10 @@ generation parameters to achieve it.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional
 
 import numpy as np
 
-from .trainer import CalibrationTrainer, CalibrationResult
+from .trainer import CalibrationTrainer
 
 
 @dataclass(slots=True)
@@ -37,7 +36,7 @@ class InverseModel:
         self,
         target_metrics: dict[str, float],
         n_iterations: int = 100,
-        parameter_bounds: Optional[dict[str, tuple[float, float]]] = None,
+        parameter_bounds: dict[str, tuple[float, float]] | None = None,
     ) -> dict[str, float]:
         """
         Find generation parameters that produce target morphology metrics.
@@ -59,12 +58,14 @@ class InverseModel:
 
         # Record calibration
         predicted = self.trainer.predict_metrics(self.calibrated_parameters)
-        self.calibration_history.append({
-            "target_metrics": target_metrics.copy(),
-            "calibrated_parameters": self.calibrated_parameters.copy(),
-            "predicted_metrics": predicted,
-            "n_iterations": n_iterations,
-        })
+        self.calibration_history.append(
+            {
+                "target_metrics": target_metrics.copy(),
+                "calibrated_parameters": self.calibrated_parameters.copy(),
+                "predicted_metrics": predicted,
+                "n_iterations": n_iterations,
+            }
+        )
 
         return self.calibrated_parameters.copy()
 
@@ -123,11 +124,15 @@ class InverseModel:
                     "target": target,
                     "predicted": pred,
                     "absolute_error": abs(pred - target),
-                    "relative_error": abs(pred - target) / abs(target) if target != 0 else float("inf"),
+                    "relative_error": abs(pred - target) / abs(target)
+                    if target != 0
+                    else float("inf"),
                 }
 
         if errors:
-            max_rel_error = max(e["relative_error"] for e in errors.values() if e["relative_error"] != float("inf"))
+            max_rel_error = max(
+                e["relative_error"] for e in errors.values() if e["relative_error"] != float("inf")
+            )
             mean_abs_error = np.mean([e["absolute_error"] for e in errors.values()])
         else:
             max_rel_error = 0.0

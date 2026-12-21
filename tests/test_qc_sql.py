@@ -9,12 +9,10 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 from synthgis.validation.qc_sql import QC_CHECKS, generate_qc_report, run_qc_checks
 
-
 # ─── QC_CHECKS dictionary tests ─────────────────────────────────────────────
+
 
 def test_qc_checks_not_empty():
     assert len(QC_CHECKS) > 0
@@ -82,6 +80,7 @@ def test_qc_checks_ssap_near_street():
 
 # ─── run_qc_checks tests ────────────────────────────────────────────────────
 
+
 def test_run_qc_checks_no_connection():
     """run_qc_checks should handle connection errors gracefully."""
     with patch("sqlalchemy.create_engine") as mock_engine:
@@ -105,7 +104,9 @@ def test_run_qc_checks_specific_check():
         mock_conn.execute.return_value = mock_result
         mock_engine.return_value.connect().__enter__.return_value = mock_conn
 
-        results = run_qc_checks("postgresql://user:pass@localhost/db", checks=["rcl_geometry_valid"])
+        results = run_qc_checks(
+            "postgresql://user:pass@localhost/db", checks=["rcl_geometry_valid"]
+        )
         assert "rcl_geometry_valid" in results
 
 
@@ -116,12 +117,15 @@ def test_run_qc_checks_query_error():
         mock_conn.execute.side_effect = Exception("Query failed")
         mock_engine.return_value.connect().__enter__.return_value = mock_conn
 
-        results = run_qc_checks("postgresql://user:pass@localhost/db", checks=["rcl_geometry_valid"])
+        results = run_qc_checks(
+            "postgresql://user:pass@localhost/db", checks=["rcl_geometry_valid"]
+        )
         assert "rcl_geometry_valid" in results
         assert "error" in results["rcl_geometry_valid"][0]
 
 
 # ─── generate_qc_report tests ───────────────────────────────────────────────
+
 
 def test_generate_qc_report_all_pass():
     results = {
@@ -151,7 +155,7 @@ def test_generate_qc_report_some_fail():
 def test_generate_qc_report_with_output_path(tmp_path):
     results = {"check1": []}
     output = tmp_path / "qc_report.txt"
-    report = generate_qc_report(results, output_path=str(output))
+    generate_qc_report(results, output_path=str(output))
     assert output.exists()
     content = output.read_text()
     assert "SynthGIS NENA QC Report" in content

@@ -8,19 +8,17 @@ unique name generation, hierarchical name sets, and parsing.
 from __future__ import annotations
 
 import numpy as np
-import pytest
 
 from synthgis.streets.naming import (
     STREET_NAMES,
     STREET_POST_TYPES,
-    STREET_PRE_DIRECTIONALS,
     StreetNameGenerator,
     StreetNameParts,
     parse_street_name,
 )
 
-
 # ─── StreetNameParts tests ──────────────────────────────────────────────────
+
 
 def test_street_name_parts_defaults():
     parts = StreetNameParts(name="Main")
@@ -58,6 +56,7 @@ def test_street_name_parts_to_dict():
 
 # ─── StreetNameGenerator.generate tests ─────────────────────────────────────
 
+
 def test_generate_returns_dict():
     rng = np.random.default_rng(42)
     result = StreetNameGenerator.generate(rng)
@@ -83,6 +82,7 @@ def test_generate_has_post_type():
 
 # ─── StreetNameGenerator.generate_unique tests ──────────────────────────────
 
+
 def test_generate_unique_names():
     rng = np.random.default_rng(42)
     gen = StreetNameGenerator(rng)
@@ -101,6 +101,7 @@ def test_generate_unique_respects_max_attempts():
 
 
 # ─── StreetNameGenerator.generate_hierarchical_set tests ────────────────────
+
 
 def test_generate_hierarchical_set():
     rng = np.random.default_rng(42)
@@ -125,6 +126,7 @@ def test_hierarchical_arterial_types():
 
 
 # ─── parse_street_name tests ────────────────────────────────────────────────
+
 
 def test_parse_street_name_simple():
     parts = parse_street_name("Main St")

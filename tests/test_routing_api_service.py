@@ -7,15 +7,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import geopandas as gpd
 import networkx as nx
 import pytest
 from shapely.geometry import Point
 
 from synthgis.services.routing_api import RoutingService
 
-
 # ─── Fixtures ───────────────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def service() -> RoutingService:
@@ -29,13 +28,44 @@ def tiny_graph() -> nx.MultiDiGraph:
     g.add_node((0.0, 0.0), x=0.0, y=0.0)
     g.add_node((100.0, 0.0), x=100.0, y=0.0)
     g.add_node((100.0, 100.0), x=100.0, y=100.0)
-    g.add_edge((0.0, 0.0), (100.0, 0.0), key=0, length=100.0, travel_time=10.0, speed_mph=25, road_class="LO", lanes=2, one_way="B")
-    g.add_edge((100.0, 0.0), (100.0, 100.0), key=0, length=100.0, travel_time=10.0, speed_mph=25, road_class="LO", lanes=2, one_way="B")
-    g.add_edge((100.0, 100.0), (0.0, 0.0), key=0, length=141.0, travel_time=15.0, speed_mph=25, road_class="LO", lanes=2, one_way="B")
+    g.add_edge(
+        (0.0, 0.0),
+        (100.0, 0.0),
+        key=0,
+        length=100.0,
+        travel_time=10.0,
+        speed_mph=25,
+        road_class="LO",
+        lanes=2,
+        one_way="B",
+    )
+    g.add_edge(
+        (100.0, 0.0),
+        (100.0, 100.0),
+        key=0,
+        length=100.0,
+        travel_time=10.0,
+        speed_mph=25,
+        road_class="LO",
+        lanes=2,
+        one_way="B",
+    )
+    g.add_edge(
+        (100.0, 100.0),
+        (0.0, 0.0),
+        key=0,
+        length=141.0,
+        travel_time=15.0,
+        speed_mph=25,
+        road_class="LO",
+        lanes=2,
+        one_way="B",
+    )
     return g
 
 
 # ─── RoutingService init / state tests ──────────────────────────────────────
+
 
 def test_service_init(service: RoutingService):
     assert service.graph is None
@@ -65,7 +95,9 @@ def test_service_load_from_pickle_empty(service: RoutingService, tmp_path: Path)
     assert svc2.graph is not None or svc2.graph is None
 
 
-def test_service_load_from_pickle_with_graph(service: RoutingService, tiny_graph: nx.MultiDiGraph, tmp_path: Path):
+def test_service_load_from_pickle_with_graph(
+    service: RoutingService, tiny_graph: nx.MultiDiGraph, tmp_path: Path
+):
     service.graph = tiny_graph
     service.crs = "EPSG:2263"
     output = tmp_path / "graph_with_data.pkl"
@@ -87,6 +119,7 @@ def test_service_minimal_spec(service: RoutingService):
 
 # ─── _nearest_node tests ────────────────────────────────────────────────────
 
+
 def test_nearest_node_no_graph(service: RoutingService):
     assert service._nearest_node(Point(0, 0)) is None
 
@@ -105,6 +138,7 @@ def test_nearest_node_exact_match(service: RoutingService, tiny_graph: nx.MultiD
 
 
 # ─── Health / stats logic tests (via service attributes) ───────────────────
+
 
 def test_health_not_ready(service: RoutingService):
     assert service.is_ready() is False

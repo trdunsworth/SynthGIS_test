@@ -8,41 +8,42 @@ and GeoPackage/PostGIS persistence with version tracking.
 from __future__ import annotations
 
 import json
-import sqlite3
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Optional
 from uuid import uuid4
 
-from packaging.version import Version, parse as parse_version
+from packaging.version import parse as parse_version
 
 
 class ChangeType(Enum):
     """Type of change in a version."""
-    MAJOR = "major"          # Breaking changes to schema/data structure
-    MINOR = "minor"          # New features, layers, or significant data additions
-    PATCH = "patch"          # Bug fixes, small corrections
-    METADATA = "metadata"    # Metadata-only changes (no data changes)
+
+    MAJOR = "major"  # Breaking changes to schema/data structure
+    MINOR = "minor"  # New features, layers, or significant data additions
+    PATCH = "patch"  # Bug fixes, small corrections
+    METADATA = "metadata"  # Metadata-only changes (no data changes)
 
 
 class ChangeCategory(Enum):
     """Category of change."""
-    SCHEMA = "schema"              # Layer/field additions/removals
-    DATA = "data"                  # Feature additions/modifications/deletions
-    CONFIG = "config"              # TownSpec/configuration changes
-    METADATA = "metadata"          # Metadata-only updates
-    CRS = "crs"                    # CRS/projection changes
-    EXTENT = "extent"              # Geographic extent changes
-    SCENARIO = "scenario"          # Scenario/what-if analysis changes
-    EXPANSION = "expansion"        # Town expansion changes
-    SIMULATION = "simulation"      # Growth simulation changes
+
+    SCHEMA = "schema"  # Layer/field additions/removals
+    DATA = "data"  # Feature additions/modifications/deletions
+    CONFIG = "config"  # TownSpec/configuration changes
+    METADATA = "metadata"  # Metadata-only updates
+    CRS = "crs"  # CRS/projection changes
+    EXTENT = "extent"  # Geographic extent changes
+    SCENARIO = "scenario"  # Scenario/what-if analysis changes
+    EXPANSION = "expansion"  # Town expansion changes
+    SIMULATION = "simulation"  # Growth simulation changes
 
 
 @dataclass(slots=True)
 class ChangeEntry:
     """A single change entry in the changelog."""
+
     id: str = field(default_factory=lambda: str(uuid4())[:8])
     timestamp: str = field(default_factory=lambda: datetime.utcnow().isoformat() + "Z")
     version: str = "0.0.0"
@@ -51,9 +52,9 @@ class ChangeEntry:
     description: str = ""
     details: dict = field(default_factory=dict)
     author: str = "synthgis"
-    layer_affected: Optional[str] = None
+    layer_affected: str | None = None
     feature_count_delta: int = 0
-    
+
     def to_dict(self) -> dict:
         """Serialize the change entry to a plain dict.
 
@@ -72,9 +73,9 @@ class ChangeEntry:
             "layer_affected": self.layer_affected,
             "feature_count_delta": self.feature_count_delta,
         }
-    
+
     @classmethod
-    def from_dict(cls, data: dict) -> "ChangeEntry":
+    def from_dict(cls, data: dict) -> ChangeEntry:
         """Deserialize a ChangeEntry from a plain dict.
 
         Args:
@@ -83,7 +84,7 @@ class ChangeEntry:
         Returns:
             A new ChangeEntry instance.
         """
-        entry = cls(
+        return cls(
             id=data.get("id", str(uuid4())[:8]),
             timestamp=data.get("timestamp", datetime.utcnow().isoformat() + "Z"),
             version=data.get("version", "0.0.0"),
@@ -95,20 +96,20 @@ class ChangeEntry:
             layer_affected=data.get("layer_affected"),
             feature_count_delta=data.get("feature_count_delta", 0),
         )
-        return entry
 
 
 @dataclass
 class TownVersion:
     """Complete version information for a synthetic town."""
+
     version: str = "1.0.0"
     changelog: list[ChangeEntry] = field(default_factory=list)
-    base_version: Optional[str] = None  # Parent version if branched
+    base_version: str | None = None  # Parent version if branched
     tags: dict[str, str] = field(default_factory=dict)  # tag_name -> version
-    
+
     def __post_init__(self):
         self._version_obj = parse_version(self.version)
-    
+
     @property
     def major(self) -> int:
         """Major version component."""
@@ -123,8 +124,8 @@ class TownVersion:
     def patch(self) -> int:
         """Patch version component."""
         return self._version_obj.micro
-    
-    def bump(self, change_type: ChangeType) -> "TownVersion":
+
+    def bump(self, change_type: ChangeType) -> TownVersion:
         """Create a new version with bumped version number."""
         if change_type == ChangeType.MAJOR:
             new_version = f"{self.major + 1}.0.0"
@@ -132,22 +133,22 @@ class TownVersion:
             new_version = f"{self.major}.{self.minor + 1}.0"
         else:  # PATCH or METADATA
             new_version = f"{self.major}.{self.minor}.{self.patch + 1}"
-        
+
         new_version_obj = TownVersion(version=new_version)
         new_version_obj.changelog = self.changelog.copy()
         new_version_obj.base_version = self.version
         new_version_obj.tags = self.tags.copy()
         return new_version_obj
-    
+
     def add_change(self, entry: ChangeEntry) -> None:
         """Add a change entry to the changelog."""
         entry.version = self.version
         self.changelog.append(entry)
-    
+
     def tag(self, tag_name: str) -> None:
         """Tag the current version."""
         self.tags[tag_name] = self.version
-    
+
     def get_changes_since(self, version: str) -> list[ChangeEntry]:
         """Get all changes since (and including) a given version."""
         target = parse_version(version)
@@ -157,7 +158,7 @@ class TownVersion:
             if entry_ver >= target:
                 result.append(entry)
         return result
-    
+
     def to_dict(self) -> dict:
         """Serialize the town version to a plain dict.
 
@@ -170,9 +171,9 @@ class TownVersion:
             "tags": self.tags,
             "changelog": [e.to_dict() for e in self.changelog],
         }
-    
+
     @classmethod
-    def from_dict(cls, data: dict) -> "TownVersion":
+    def from_dict(cls, data: dict) -> TownVersion:
         """Deserialize a TownVersion from a plain dict.
 
         Args:
@@ -192,33 +193,33 @@ class TownVersion:
 
 class VersionManager:
     """Manages versioning for a synthetic town."""
-    
+
     def __init__(self, town_dir: Path):
         self.town_dir = Path(town_dir)
         self.version_file = self.town_dir / ".synthgis_version"
-        self.version: Optional[TownVersion] = None
-    
-    def init(self, version: str = "1.0.0", base_version: Optional[str] = None) -> TownVersion:
+        self.version: TownVersion | None = None
+
+    def init(self, version: str = "1.0.0", base_version: str | None = None) -> TownVersion:
         """Initialize version tracking for a town."""
         self.version = TownVersion(version=version, base_version=base_version)
         self.save()
         return self.version
-    
-    def load(self) -> Optional[TownVersion]:
+
+    def load(self) -> TownVersion | None:
         """Load version from disk."""
         if self.version_file.exists():
             with open(self.version_file) as f:
                 data = json.load(f)
             self.version = TownVersion.from_dict(data)
         return self.version
-    
+
     def save(self) -> None:
         """Save version to disk."""
         if self.version:
             self.version_file.parent.mkdir(parents=True, exist_ok=True)
             with open(self.version_file, "w") as f:
                 json.dump(self.version.to_dict(), f, indent=2)
-    
+
     def bump_version(self, change_type: ChangeType) -> TownVersion:
         """Bump version and save."""
         if not self.version:
@@ -226,21 +227,21 @@ class VersionManager:
         self.version = self.version.bump(change_type)
         self.save()
         return self.version
-    
+
     def add_change(self, entry: ChangeEntry) -> None:
         """Add a change entry and save."""
         if not self.version:
             raise ValueError("Version not initialized.")
         self.version.add_change(entry)
         self.save()
-    
+
     def tag_version(self, tag_name: str) -> None:
         """Tag current version."""
         if not self.version:
             raise ValueError("Version not initialized.")
         self.version.tag(tag_name)
         self.save()
-    
+
     def get_version_info(self) -> dict:
         """Get complete version information."""
         if not self.version:
@@ -261,22 +262,26 @@ def create_version_metadata(version: TownVersion) -> dict:
     }
 
 
-def apply_version_to_gpkg(gpkg_path: Path, version: TownVersion) -> None:
+def apply_version_to_gpkg(_gpkg_path: Path, version: TownVersion) -> None:
     """Write version metadata to GeoPackage."""
-    import pyogrio
     import geopandas as gpd
-    
+    import pyogrio
+
     # Create version table
-    version_gdf = gpd.GeoDataFrame({
-        "key": ["version", "base_version", "tags", "changelog"],
-        "value": [
-            version.version,
-            version.base_version or "",
-            json.dumps(version.tags),
-            json.dumps([e.to_dict() for e in version.changelog]),
-        ],
-    }, geometry=None, crs=None)
-    
+    version_gdf = gpd.GeoDataFrame(
+        {
+            "key": ["version", "base_version", "tags", "changelog"],
+            "value": [
+                version.version,
+                version.base_version or "",
+                json.dumps(version.tags),
+                json.dumps([e.to_dict() for e in version.changelog]),
+            ],
+        },
+        geometry=None,
+        crs=None,
+    )
+
     pyogrio.write_dataframe(
         version_gdf,
         Path(version.version),
@@ -317,9 +322,9 @@ CREATE TABLE IF NOT EXISTS synthgis_changelog (
     UNIQUE(town_name, version, change_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_changelog_town_version 
+CREATE INDEX IF NOT EXISTS idx_changelog_town_version
     ON synthgis_changelog(town_name, version);
-CREATE INDEX IF NOT EXISTS idx_changelog_timestamp 
+CREATE INDEX IF NOT EXISTS idx_changelog_timestamp
     ON synthgis_changelog(timestamp);
 
 -- Tags table
@@ -337,52 +342,61 @@ CREATE TABLE IF NOT EXISTS synthgis_tags (
 def init_postgis_versioning(conn, town_name: str, version: TownVersion) -> None:
     """Initialize versioning tables in PostGIS."""
     cursor = conn.cursor()
-    
+
     # Create tables (idempotent)
     cursor.execute(POSTGIS_VERSION_SCHEMA)
-    
+
     # Insert initial version
-    cursor.execute("""
+    cursor.execute(
+        """
         INSERT INTO synthgis_version (town_name, version, base_version, tags)
         VALUES (%s, %s, %s, %s)
         ON CONFLICT (town_name, version) DO UPDATE SET
             base_version = EXCLUDED.base_version,
             tags = EXCLUDED.tags
-    """, (
-        town_name,
-        version.version,
-        version.base_version,
-        json.dumps(version.tags),
-    ))
-    
+    """,
+        (
+            town_name,
+            version.version,
+            version.base_version,
+            json.dumps(version.tags),
+        ),
+    )
+
     # Insert changelog entries
     for entry in version.changelog:
-        cursor.execute("""
-            INSERT INTO synthgis_changelog 
-            (town_name, version, change_id, timestamp, change_type, category, 
+        cursor.execute(
+            """
+            INSERT INTO synthgis_changelog
+            (town_name, version, change_id, timestamp, change_type, category,
              description, details, author, layer_affected, feature_count_delta)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (town_name, version, change_id) DO NOTHING
-        """, (
-            town_name,
-            entry.version,
-            entry.id,
-            entry.timestamp,
-            entry.change_type.value,
-            entry.category.value,
-            entry.description,
-            json.dumps(entry.details),
-            entry.author,
-            entry.layer_affected,
-            entry.feature_count_delta,
-        ))
-    
+        """,
+            (
+                town_name,
+                entry.version,
+                entry.id,
+                entry.timestamp,
+                entry.change_type.value,
+                entry.category.value,
+                entry.description,
+                json.dumps(entry.details),
+                entry.author,
+                entry.layer_affected,
+                entry.feature_count_delta,
+            ),
+        )
+
     # Insert tags
     for tag_name, tag_version in version.tags.items():
-        cursor.execute("""
+        cursor.execute(
+            """
             INSERT INTO synthgis_tags (town_name, tag_name, version)
             VALUES (%s, %s, %s)
             ON CONFLICT (town_name, tag_name) DO UPDATE SET version = EXCLUDED.version
-        """, (town_name, tag_name, tag_version))
-    
+        """,
+            (town_name, tag_name, tag_version),
+        )
+
     conn.commit()

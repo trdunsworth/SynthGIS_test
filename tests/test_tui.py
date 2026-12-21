@@ -42,8 +42,10 @@ def test_build_generate_argv_defaults():
     argv = build_generate_argv("config/town_spec.yaml", "output/town.gpkg")
     assert argv[3:] == [
         "generate",
-        "--config", "config/town_spec.yaml",
-        "--output", "output/town.gpkg",
+        "--config",
+        "config/town_spec.yaml",
+        "--output",
+        "output/town.gpkg",
         "--validate",
     ]
     assert "--3d" not in argv
@@ -81,24 +83,48 @@ def test_build_validate_argv():
     assert build_validate_argv("town.gpkg")[3:] == ["validate", "town.gpkg"]
     argv = build_validate_argv("town.gpkg", config="s.yaml", postgis="postgresql://x")
     assert argv[3:] == [
-        "validate", "town.gpkg", "--config", "s.yaml", "--postgis", "postgresql://x",
+        "validate",
+        "town.gpkg",
+        "--config",
+        "s.yaml",
+        "--postgis",
+        "postgresql://x",
     ]
 
 
 def test_build_misc_argvs():
     assert build_export_graph_argv("t.gpkg", "g.pkl")[3:] == [
-        "export-graph", "t.gpkg", "--output", "g.pkl",
+        "export-graph",
+        "t.gpkg",
+        "--output",
+        "g.pkl",
     ]
     assert build_buildings_3d_argv("t.gpkg", "t3d.gpkg", dem="dem.tif")[3:] == [
-        "buildings-3d", "t.gpkg", "--output", "t3d.gpkg", "--dem", "dem.tif",
+        "buildings-3d",
+        "t.gpkg",
+        "--output",
+        "t3d.gpkg",
+        "--dem",
+        "dem.tif",
     ]
     routing = build_serve_routing_argv("t.gpkg", port=9000, graph_pickle="g.pkl")
     assert routing[3:] == [
-        "serve-routing", "t.gpkg", "--host", "0.0.0.0", "--port", "9000",
-        "--graph-pickle", "g.pkl",
+        "serve-routing",
+        "t.gpkg",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "9000",
+        "--graph-pickle",
+        "g.pkl",
     ]
     assert build_serve_lost_argv("t.gpkg")[3:] == [
-        "serve-lost", "t.gpkg", "--host", "0.0.0.0", "--port", "8001",
+        "serve-lost",
+        "t.gpkg",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8001",
     ]
 
 

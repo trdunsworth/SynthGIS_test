@@ -8,9 +8,7 @@ and spatial constraints (e.g., commercial along arterials).
 from __future__ import annotations
 
 import geopandas as gpd
-import numpy as np
 from shapely.geometry import Polygon
-from shapely import make_valid
 
 from ..config import TownSpec
 from ..seeding import SeedState
@@ -24,7 +22,9 @@ class ZoningAssigner:
         self.rng = seed_state.rng("parcels.zoning")
         self.zoning_config = spec.zoning
 
-    def assign_to_blocks(self, blocks: gpd.GeoDataFrame, streets: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    def assign_to_blocks(
+        self, blocks: gpd.GeoDataFrame, streets: gpd.GeoDataFrame
+    ) -> gpd.GeoDataFrame:
         """
         Assign zone types to blocks.
 
@@ -37,7 +37,11 @@ class ZoningAssigner:
         blocks = blocks.copy()
 
         # Identify arterial streets
-        arterials = streets[streets.get("RoadClass", "") == "SH"] if "RoadClass" in streets.columns else gpd.GeoDataFrame()
+        arterials = (
+            streets[streets.get("RoadClass", "") == "SH"]
+            if "RoadClass" in streets.columns
+            else gpd.GeoDataFrame()
+        )
 
         # Buffer arterials for commercial corridor
         commercial_corridor = None
@@ -56,7 +60,7 @@ class ZoningAssigner:
 
     def _determine_zone(
         self,
-        block: gpd.GeoSeries,
+        _block: gpd.GeoSeries,
         centroid: Polygon,
         commercial_corridor: Polygon | None,
     ) -> str:
@@ -66,9 +70,12 @@ class ZoningAssigner:
             return "civic"
 
         # Commercial: along arterial corridors
-        if commercial_corridor is not None and centroid.within(commercial_corridor):
-            if self.rng.random() < 0.7:  # 70% chance in corridor
-                return "commercial"
+        if (
+            commercial_corridor is not None
+            and centroid.within(commercial_corridor)
+            and self.rng.random() < 0.7
+        ):  # 70% chance in corridor
+            return "commercial"
 
         # Industrial: random allocation in non-commercial areas
         # (Simplified: use proportion-based random)
@@ -89,7 +96,7 @@ class ZoningAssigner:
         if "zone_type" not in parcels.columns:
             # Assign by block inheritance or random
             zone_assignments = []
-            for _, parcel in parcels.iterrows():
+            for _, _parcel in parcels.iterrows():
                 zone_assignments.append(self._random_zone())
             parcels["zone_type"] = zone_assignments
 
@@ -133,7 +140,6 @@ def assign_zoning(
         if streets is None:
             raise ValueError("streets required for block zoning")
         return assigner.assign_to_blocks(units, streets)
-    elif unit_type == "parcels":
+    if unit_type == "parcels":
         return assigner.assign_to_parcels(units)
-    else:
-        raise ValueError(f"Unknown unit_type: {unit_type}")
+    raise ValueError(f"Unknown unit_type: {unit_type}")

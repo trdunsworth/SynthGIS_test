@@ -10,17 +10,15 @@ Creates NENA-compliant boundary polygons with proper topology:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
 
 import geopandas as gpd
 import numpy as np
-from shapely.geometry import Polygon, MultiPolygon, Point, MultiPoint, box
+from shapely import make_valid, set_precision
+from shapely.geometry import MultiPoint, Point, Polygon, box
 from shapely.ops import unary_union, voronoi_diagram
-from shapely import buffer, make_valid, set_precision
 
-from .config import TownSpec, CRSConfig
+from .config import TownSpec
 from .seeding import SeedState, make_nguid
-
 
 # NENA ServiceURN constants
 SERVICE_URN = {
@@ -36,6 +34,7 @@ SERVICE_URN = {
 @dataclass(slots=True)
 class BoundaryLayers:
     """Container for all boundary layers."""
+
     provisioning: gpd.GeoDataFrame
     psap: gpd.GeoDataFrame
     fire: gpd.GeoDataFrame
@@ -71,22 +70,24 @@ def generate_provisioning_boundary(
     perturbed = perturbed.intersection(base)
 
     # Create GeoDataFrame with NENA fields
-    gdf = gpd.GeoDataFrame(
-        [{
-            "NGUID": make_nguid(spec.metadata.nguid_domain, "prov", 1),
-            "Name": f"{spec.metadata.municipality} Provisioning Boundary",
-            "ServiceURN": "urn:emergency:service:sos.provisioning",
-            "State": spec.metadata.state,
-            "County": spec.metadata.county,
-            "DateUpdate": spec.metadata.generation_date if hasattr(spec.metadata, 'generation_date') else "2026-01-01",
-            "DataSource": "SYNTHETIC",
-            "Disclaimer": spec.metadata.disclaimer,
-            "geometry": perturbed,
-        }],
+    return gpd.GeoDataFrame(
+        [
+            {
+                "NGUID": make_nguid(spec.metadata.nguid_domain, "prov", 1),
+                "Name": f"{spec.metadata.municipality} Provisioning Boundary",
+                "ServiceURN": "urn:emergency:service:sos.provisioning",
+                "State": spec.metadata.state,
+                "County": spec.metadata.county,
+                "DateUpdate": spec.metadata.generation_date
+                if hasattr(spec.metadata, "generation_date")
+                else "2026-01-01",
+                "DataSource": "SYNTHETIC",
+                "Disclaimer": spec.metadata.disclaimer,
+                "geometry": perturbed,
+            }
+        ],
         crs=crs,
     )
-
-    return gdf
 
 
 def _voronoi_partition(
@@ -175,19 +176,21 @@ def generate_service_boundaries(
     psap_cells = _voronoi_partition(prov_geom, psap_count, seed_state.rng("boundaries"))
     psap_records = []
     for i, cell in enumerate(psap_cells):
-        psap_records.append({
-            "NGUID": make_nguid(domain, "psap", i + 1),
-            "Name": f"{meta.municipality} PSAP {i + 1}",
-            "ServiceURN": SERVICE_URN["psap"],
-            "ServiceNum": f"911-{i + 1:03d}",
-            "State": meta.state,
-            "County": meta.county,
-            "Inc_Muni": meta.municipality,
-            "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC",
-            "Disclaimer": meta.disclaimer,
-            "geometry": set_precision(cell, 0.01),
-        })
+        psap_records.append(
+            {
+                "NGUID": make_nguid(domain, "psap", i + 1),
+                "Name": f"{meta.municipality} PSAP {i + 1}",
+                "ServiceURN": SERVICE_URN["psap"],
+                "ServiceNum": f"911-{i + 1:03d}",
+                "State": meta.state,
+                "County": meta.county,
+                "Inc_Muni": meta.municipality,
+                "DateUpdate": "2026-01-01",
+                "DataSource": "SYNTHETIC",
+                "Disclaimer": meta.disclaimer,
+                "geometry": set_precision(cell, 0.01),
+            }
+        )
     boundaries["psap"] = gpd.GeoDataFrame(psap_records, crs=crs)
 
     # Fire boundaries
@@ -195,19 +198,21 @@ def generate_service_boundaries(
     fire_cells = _voronoi_partition(prov_geom, fire_count, seed_state.rng("boundaries"))
     fire_records = []
     for i, cell in enumerate(fire_cells):
-        fire_records.append({
-            "NGUID": make_nguid(domain, "fire", i + 1),
-            "Name": f"{meta.municipality} Fire District {i + 1}",
-            "ServiceURN": SERVICE_URN["fire"],
-            "ServiceNum": f"FD-{i + 1:03d}",
-            "State": meta.state,
-            "County": meta.county,
-            "Inc_Muni": meta.municipality,
-            "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC",
-            "Disclaimer": meta.disclaimer,
-            "geometry": set_precision(cell, 0.01),
-        })
+        fire_records.append(
+            {
+                "NGUID": make_nguid(domain, "fire", i + 1),
+                "Name": f"{meta.municipality} Fire District {i + 1}",
+                "ServiceURN": SERVICE_URN["fire"],
+                "ServiceNum": f"FD-{i + 1:03d}",
+                "State": meta.state,
+                "County": meta.county,
+                "Inc_Muni": meta.municipality,
+                "DateUpdate": "2026-01-01",
+                "DataSource": "SYNTHETIC",
+                "Disclaimer": meta.disclaimer,
+                "geometry": set_precision(cell, 0.01),
+            }
+        )
     boundaries["fire"] = gpd.GeoDataFrame(fire_records, crs=crs)
 
     # Police boundaries (often same as fire, but can differ)
@@ -215,19 +220,21 @@ def generate_service_boundaries(
     police_cells = _voronoi_partition(prov_geom, police_count, seed_state.rng("boundaries"))
     police_records = []
     for i, cell in enumerate(police_cells):
-        police_records.append({
-            "NGUID": make_nguid(domain, "police", i + 1),
-            "Name": f"{meta.municipality} Police Beat {i + 1}",
-            "ServiceURN": SERVICE_URN["police"],
-            "ServiceNum": f"PD-{i + 1:03d}",
-            "State": meta.state,
-            "County": meta.county,
-            "Inc_Muni": meta.municipality,
-            "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC",
-            "Disclaimer": meta.disclaimer,
-            "geometry": set_precision(cell, 0.01),
-        })
+        police_records.append(
+            {
+                "NGUID": make_nguid(domain, "police", i + 1),
+                "Name": f"{meta.municipality} Police Beat {i + 1}",
+                "ServiceURN": SERVICE_URN["police"],
+                "ServiceNum": f"PD-{i + 1:03d}",
+                "State": meta.state,
+                "County": meta.county,
+                "Inc_Muni": meta.municipality,
+                "DateUpdate": "2026-01-01",
+                "DataSource": "SYNTHETIC",
+                "Disclaimer": meta.disclaimer,
+                "geometry": set_precision(cell, 0.01),
+            }
+        )
     boundaries["police"] = gpd.GeoDataFrame(police_records, crs=crs)
 
     # EMS boundaries
@@ -235,19 +242,21 @@ def generate_service_boundaries(
     ems_cells = _voronoi_partition(prov_geom, ems_count, seed_state.rng("boundaries"))
     ems_records = []
     for i, cell in enumerate(ems_cells):
-        ems_records.append({
-            "NGUID": make_nguid(domain, "ems", i + 1),
-            "Name": f"{meta.municipality} EMS Zone {i + 1}",
-            "ServiceURN": SERVICE_URN["ems"],
-            "ServiceNum": f"EMS-{i + 1:03d}",
-            "State": meta.state,
-            "County": meta.county,
-            "Inc_Muni": meta.municipality,
-            "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC",
-            "Disclaimer": meta.disclaimer,
-            "geometry": set_precision(cell, 0.01),
-        })
+        ems_records.append(
+            {
+                "NGUID": make_nguid(domain, "ems", i + 1),
+                "Name": f"{meta.municipality} EMS Zone {i + 1}",
+                "ServiceURN": SERVICE_URN["ems"],
+                "ServiceNum": f"EMS-{i + 1:03d}",
+                "State": meta.state,
+                "County": meta.county,
+                "Inc_Muni": meta.municipality,
+                "DateUpdate": "2026-01-01",
+                "DataSource": "SYNTHETIC",
+                "Disclaimer": meta.disclaimer,
+                "geometry": set_precision(cell, 0.01),
+            }
+        )
     boundaries["ems"] = gpd.GeoDataFrame(ems_records, crs=crs)
 
     return boundaries

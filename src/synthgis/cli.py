@@ -6,55 +6,67 @@ Main entry point for generating, validating, and exporting synthetic town data.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import pickle
 from datetime import datetime
 from pathlib import Path
 
+import geopandas as gpd
+import numpy as np
+import pandas as pd
 import typer
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
-import geopandas as gpd
-import pandas as pd
-import numpy as np
 
-from .config import TownSpec, load_town_spec
-from .seeding import SeedState
-from .boundaries import generate_all_boundaries, BoundaryLayers
-from .streets.generator import StreetNetworkGenerator
-from .parcels.tessellation import blocks_from_streets
-from .parcels.subdivision import subdivide_blocks
-from .parcels.zoning import assign_zoning
-from .buildings import generate_building_footprints, generate_buildings_3d
 from .address_points import generate_address_points
+from .boundaries import generate_all_boundaries
+from .buildings import generate_building_footprints, generate_buildings_3d
+from .config import TownSpec, load_town_spec
+from .expansion import (
+    DensityGradient,
+    ExpansionConfig,
+    ExpansionMode,
+    ExpansionProfile,
+    GrowthTriggers,
+    TownExpander,
+)
+from .expansion import ExpansionProfile as ExpansionProfileEnum
+from .export.geopackage import export_geopackage
+from .export.postgis import load_to_postgis
+from .geocode import (
+    Geocoder,
+)
+from .h3_index import H3Indexer
 from .operational import (
     generate_response_zones,
     generate_run_cards,
     generate_stations,
 )
-from .routing import build_routing_graph, export_pgrouting_sql
-from .validation.topology import validate_all_topology
-from .validation.schema import validate_schema_compliance
-from .validation.qc_sql import run_qc_checks, generate_qc_report
-from .export.geopackage import export_geopackage
-from .export.postgis import load_to_postgis
-from .export.cityjson import export_cityjson
-from .services import create_routing_app, RoutingService, serve_lost
-from .schools import generate_schools
-from .versioning import VersionManager, TownVersion, ChangeEntry, ChangeType, ChangeCategory, create_version_metadata
-from .expansion import (
-    TownExpander, ExpansionConfig, ExpansionMode, ExpansionProfile,
-    ExpansionProfile as ExpansionProfileEnum, DensityGradient, GrowthTriggers
-)
+from .parcels.subdivision import subdivide_blocks
+from .parcels.tessellation import blocks_from_streets
+from .parcels.zoning import assign_zoning
 from .region import RegionAssembler, RegionSpec
-from .simulation import GrowthSimulator, CAConfig, CellState
-from .scenarios import ScenarioManager, ScenarioConfig
-from .h3_index import H3Indexer
+from .routing import build_routing_graph, export_pgrouting_sql
+from .scenarios import ScenarioConfig, ScenarioManager
+from .schools import generate_schools
+from .seeding import SeedState
+from .simulation import CAConfig, GrowthSimulator
+from .streets.generator import StreetNetworkGenerator
+from .tiles3d import Tile3DConfig, Tiles3DExporter
 from .time_travel import TimeTraveler
-from .tiles3d import Tiles3DExporter, Tile3DConfig
-from .viz.mapping import plot_town, create_multi_panel_map
-from .geocode import Geocoder, validate_addresses_against_nominatim, validate_addresses_against_photon
+from .validation.qc_sql import generate_qc_report, run_qc_checks
+from .validation.schema import validate_schema_compliance
+from .validation.topology import validate_all_topology
+from .versioning import (
+    ChangeCategory,
+    ChangeEntry,
+    ChangeType,
+    TownVersion,
+    VersionManager,
+)
+from .viz.mapping import create_multi_panel_map, plot_town
 
 app = typer.Typer(
     name="synthgis",
@@ -68,19 +80,50 @@ console = Console()
 def generate(
     config: Path = typer.Option(..., "--config", "-c", help="Town specification YAML file"),
     output: Path = typer.Option(..., "--output", "-o", help="Output GeoPackage path"),
-    postgis: str | None = typer.Option(None, "--postgis", help="PostGIS connection string (optional)"),
+    postgis: str | None = typer.Option(
+        None, "--postgis", help="PostGIS connection string (optional)"
+    ),
     pgrouting: Path | None = typer.Option(None, "--pgrouting", help="Export pgRouting SQL to file"),
-    validate: bool = typer.Option(True, "--validate/--no-validate", help="Run topology/schema validation"),
+    validate: bool = typer.Option(
+        True, "--validate/--no-validate", help="Run topology/schema validation"
+    ),
     qc: bool = typer.Option(False, "--qc", help="Run NENA QC checks (requires PostGIS)"),
     seed: int | None = typer.Option(None, "--seed", help="Override master seed"),
-    buildings_3d: bool = typer.Option(False, "--3d/--2d", help="Generate 3D buildings (Z-enabled; config buildings_3d.enabled also works)"),
-    export_graph: Path | None = typer.Option(None, "--export-graph", help="Export routing graph as pickle"),
-    export_cityjson: Path | None = typer.Option(None, "--export-cityjson", help="Export CityJSON 1.1 (3D city model) to file"),
-    dem: Path | None = typer.Option(None, "--dem", help="DEM GeoTIFF for terrain-aware generation (overrides terrain.dem_path)"),
-    household_size: float = typer.Option(2.5, "--household-size", help="Assumed persons per occupied dwelling unit for the population estimate"),
-    vacancy_rate: float = typer.Option(0.08, "--vacancy-rate", help="Assumed fraction of dwelling units unoccupied, 0-1"),
-    sqm_per_person: float = typer.Option(40.0, "--sqm-per-person", help="Assumed residential m2 per person for the floor-area cross-check"),
-    population_target: int | None = typer.Option(None, "--population-target", help="Approximate resident population to generate for (overrides population.target in spec; scales extent and calibrates buildings)"),
+    buildings_3d: bool = typer.Option(
+        False,
+        "--3d/--2d",
+        help="Generate 3D buildings (Z-enabled; config buildings_3d.enabled also works)",
+    ),
+    export_graph: Path | None = typer.Option(
+        None, "--export-graph", help="Export routing graph as pickle"
+    ),
+    export_cityjson: Path | None = typer.Option(
+        None, "--export-cityjson", help="Export CityJSON 1.1 (3D city model) to file"
+    ),
+    dem: Path | None = typer.Option(
+        None, "--dem", help="DEM GeoTIFF for terrain-aware generation (overrides terrain.dem_path)"
+    ),
+    household_size: float = typer.Option(
+        2.5,
+        "--household-size",
+        help="Assumed persons per occupied dwelling unit for the population estimate",
+    ),
+    vacancy_rate: float = typer.Option(
+        0.08, "--vacancy-rate", help="Assumed fraction of dwelling units unoccupied, 0-1"
+    ),
+    sqm_per_person: float = typer.Option(
+        40.0,
+        "--sqm-per-person",
+        help="Assumed residential m2 per person for the floor-area cross-check",
+    ),
+    population_target: int | None = typer.Option(
+        None,
+        "--population-target",
+        help=(
+            "Approximate resident population to generate for "
+            "(overrides population.target in spec; scales extent and calibrates buildings)"
+        ),
+    ),
 ):
     """Generate a synthetic town from configuration."""
     console.print("[bold blue]SynthGIS[/bold blue] - Generating synthetic town...")
@@ -100,7 +143,9 @@ def generate(
         terrain_model = TerrainModel(dem_path, target_crs=spec.crs.projected)
 
     # Population target: CLI flag wins over population.target in the spec
-    target_population = population_target or getattr(getattr(spec, "population", None), "target", None)
+    target_population = population_target or getattr(
+        getattr(spec, "population", None), "target", None
+    )
     pop_tolerance = float(getattr(getattr(spec, "population", None), "tolerance", 0.15) or 0.15)
     calibration_info: dict | None = None
     extent_scale_factor = 1.0
@@ -119,12 +164,16 @@ def generate(
             dry_seed = SeedState.from_master(master_seed)
             dry_streets = StreetNetworkGenerator(spec, dry_seed).generate().combined
             dry_blocks = blocks_from_streets(dry_streets)
-            dry_zoned = assign_zoning(dry_blocks, spec, dry_seed, unit_type="blocks", streets=dry_streets)
+            dry_zoned = assign_zoning(
+                dry_blocks, spec, dry_seed, unit_type="blocks", streets=dry_streets
+            )
             dry_parcels = subdivide_blocks(dry_zoned, gpd.GeoDataFrame(), spec, dry_seed)
             dry_buildings = generate_building_footprints(dry_parcels, spec, dry_seed)
             dry_estimate = _est_pop(
-                dry_buildings, household_size=household_size,
-                vacancy_rate=vacancy_rate, sqm_per_person=sqm_per_person,
+                dry_buildings,
+                household_size=household_size,
+                vacancy_rate=vacancy_rate,
+                sqm_per_person=sqm_per_person,
             )
             dry_run_population = dry_estimate.population
             if dry_run_population and dry_run_population > 0:
@@ -195,7 +244,9 @@ def generate(
 
         # 4. Zoning
         task = progress.add_task("Assigning zoning...", total=None)
-        zoned_blocks = assign_zoning(blocks, spec, seed_state, unit_type="blocks", streets=street_network.combined)
+        zoned_blocks = assign_zoning(
+            blocks, spec, seed_state, unit_type="blocks", streets=street_network.combined
+        )
 
         # 4a. Terrain-informed zoning suitability
         if terrain_model is not None:
@@ -223,11 +274,18 @@ def generate(
             feature_buildings = feature_result.buildings
             feature_sites = feature_result.sites
             if len(feature_sites):
+                feature_name_col = "feature_name" in feature_buildings
+                counts = {
+                    name: int((feature_buildings["feature_name"] == name).sum())
+                    if feature_name_col
+                    else 0
+                    for name in feature_sites["feature_name"]
+                }
                 console.print(
-                    f"[bold]Features placed:[/bold] "
+                    "[bold]Features placed:[/bold] "
                     + ", ".join(
                         f"{row.feature_name} ({row.feature_type}, "
-                        f"{int((feature_buildings.get('feature_name') == row.feature_name).sum()) if 'feature_name' in feature_buildings else 0} buildings)"
+                        f"{counts.get(row.feature_name, 0)} buildings)"
                         for _, row in feature_sites.iterrows()
                     )
                 )
@@ -238,8 +296,9 @@ def generate(
         task = progress.add_task("Subdividing parcels...", total=None)
         if used_block_positions:
             keep = [i for i in range(len(zoned_blocks)) if i not in used_block_positions]
-            parcels = subdivide_blocks(zoned_blocks.iloc[keep].reset_index(drop=True),
-                                       gpd.GeoDataFrame(), spec, seed_state)
+            parcels = subdivide_blocks(
+                zoned_blocks.iloc[keep].reset_index(drop=True), gpd.GeoDataFrame(), spec, seed_state
+            )
         else:
             parcels = subdivide_blocks(zoned_blocks, gpd.GeoDataFrame(), spec, seed_state)
         if len(feature_sites):
@@ -253,7 +312,8 @@ def generate(
             site_parcels["parcel_perimeter"] = site_parcels.geometry.length
             parcels = gpd.GeoDataFrame(
                 pd.concat([parcels, site_parcels], ignore_index=True),
-                geometry="geometry", crs=parcels.crs,
+                geometry="geometry",
+                crs=parcels.crs,
             )
         progress.update(task, completed=True)
 
@@ -272,7 +332,8 @@ def generate(
         if feature_buildings is not None and len(feature_buildings):
             buildings = gpd.GeoDataFrame(
                 pd.concat([buildings, feature_buildings], ignore_index=True),
-                geometry="geometry", crs=buildings.crs if len(buildings) else feature_buildings.crs,
+                geometry="geometry",
+                crs=buildings.crs if len(buildings) else feature_buildings.crs,
             )
             if "building_area" not in buildings.columns:
                 buildings["building_area"] = buildings.geometry.area
@@ -284,7 +345,9 @@ def generate(
         if target_population:
             from .demographics import calibrate_population
 
-            max_res_floors = max(spec.zoning.residential.floors) if spec.zoning.residential.floors else 4
+            max_res_floors = (
+                max(spec.zoning.residential.floors) if spec.zoning.residential.floors else 4
+            )
             buildings, calibration_info = calibrate_population(
                 buildings,
                 int(target_population),
@@ -293,7 +356,9 @@ def generate(
                 vacancy_rate=vacancy_rate,
                 sqm_per_person=sqm_per_person,
                 max_residential_floors=max_res_floors,
-                allow_mixed_conversion=bool(getattr(getattr(spec, "mixed_use", None), "enabled", False)),
+                allow_mixed_conversion=bool(
+                    getattr(getattr(spec, "mixed_use", None), "enabled", False)
+                ),
                 rng=seed_state.rng("demographics.calibrate"),
             )
             console.print(
@@ -339,7 +404,9 @@ def generate(
             "ems": boundaries.ems,
         }
         stations = generate_stations(spec, street_network.combined, boundary_map, seed_state)
-        zones = generate_response_zones(spec, boundary_map, stations, street_network.combined, seed_state)
+        zones = generate_response_zones(
+            spec, boundary_map, stations, street_network.combined, seed_state
+        )
         run_cards = generate_run_cards(spec, zones, stations, seed_state)
         # Run cards are tabular dispatch rules (no geometry); attach each
         # zone's centroid so they export as spatial point layers.
@@ -347,19 +414,33 @@ def generate(
             service_zones = zones.get(service)
             if cards is None or len(cards) == 0 or service_zones is None or len(service_zones) == 0:
                 continue
-            centroids = dict(zip(service_zones.get("ZoneNum", []), service_zones.geometry.centroid))
+            centroids = dict(
+                zip(
+                    service_zones.get("ZoneNum", []),
+                    service_zones.geometry.centroid,
+                    strict=False,
+                )
+            )
             if "geometry" not in cards.columns and centroids:
                 cards = cards.copy()
                 cards["geometry"] = cards.get("ZoneID", pd.Series([None] * len(cards))).map(
-                    lambda z: centroids.get(z)
+                    lambda z, c=centroids: c.get(z)
                 )
                 if cards["geometry"].notna().any():
-                    run_cards[service] = gpd.GeoDataFrame(cards, geometry="geometry", crs=spec.crs.projected)
+                    run_cards[service] = gpd.GeoDataFrame(
+                        cards, geometry="geometry", crs=spec.crs.projected
+                    )
         progress.update(task, completed=True)
 
         # 8c. Engineering layers (hydrants, signals, driveways, contours)
         task = progress.add_task("Generating engineering layers...", total=None)
-        from .operational import generate_hydrants, generate_traffic_signals, generate_driveways, generate_contours
+        from .operational import (
+            generate_contours,
+            generate_driveways,
+            generate_hydrants,
+            generate_traffic_signals,
+        )
+
         hydrants = generate_hydrants(spec, street_network.combined, seed_state)
         signals = generate_traffic_signals(spec, street_network.combined, seed_state)
         driveways = generate_driveways(spec, parcels, street_network.combined, seed_state)
@@ -443,7 +524,9 @@ def generate(
             household_size=household_size,
             vacancy_rate=vacancy_rate,
             sqm_per_person=sqm_per_person,
-            schools=schools if "SchoolPolygon" in layers or (schools is not None and len(schools) > 0) else None,
+            schools=schools
+            if "SchoolPolygon" in layers or (schools is not None and len(schools) > 0)
+            else None,
         )
         metadata_extra = population_estimate.to_metadata()
         # Record the full assumption set as JSON so the number is auditable
@@ -457,7 +540,9 @@ def generate(
             if dry_run_population is not None:
                 metadata_extra["population_dry_run_estimate"] = str(round(dry_run_population))
             if calibration_info is not None:
-                metadata_extra["population_target_met"] = str(bool(calibration_info["target_met"])).lower()
+                metadata_extra["population_target_met"] = str(
+                    bool(calibration_info["target_met"])
+                ).lower()
                 metadata_extra["population_calibration_actions"] = json.dumps(
                     calibration_info["actions"], default=str
                 )
@@ -471,7 +556,10 @@ def generate(
         schema_report = validate_schema_compliance(layers, spec)
 
         if topo_report.error_count > 0 or schema_report.error_count > 0:
-            console.print(f"[red]Validation FAILED: {topo_report.error_count} topology errors, {schema_report.error_count} schema errors[/red]")
+            console.print(
+                f"[red]Validation FAILED: {topo_report.error_count} topology errors, "
+                f"{schema_report.error_count} schema errors[/red]"
+            )
         else:
             console.print("[green]Validation PASSED[/green]")
 
@@ -491,7 +579,7 @@ def generate(
         console.print(f"[bold]Exporting CityJSON: {export_cityjson}[/bold]")
         # Prepare layers for CityJSON export
         cityjson_layers = {}
-        for key in ['buildings_3d', 'streets', 'parcels', 'terrain', 'addresses']:
+        for key in ["buildings_3d", "streets", "parcels", "terrain", "addresses"]:
             if key in layers and len(layers[key]) > 0:
                 cityjson_layers[key] = layers[key]
         export_cityjson(cityjson_layers, spec, seed_state, export_cityjson)
@@ -502,21 +590,26 @@ def generate(
         console.print(f"[bold]Exporting routing graph: {export_graph}[/bold]")
         export_graph.parent.mkdir(parents=True, exist_ok=True)
         with open(export_graph, "wb") as f:
-            pickle.dump({
-                "graph": routing_graph,
-                "stations": {
-                    "fire": layers.get("FireStationPoint", gpd.GeoDataFrame()),
-                    "police": layers.get("PoliceStationPoint", gpd.GeoDataFrame()),
-                    "ems": layers.get("EmsStationPoint", gpd.GeoDataFrame()),
-                    "hospital": layers.get("HospitalPoint", gpd.GeoDataFrame()),
+            pickle.dump(
+                {
+                    "graph": routing_graph,
+                    "stations": {
+                        "fire": layers.get("FireStationPoint", gpd.GeoDataFrame()),
+                        "police": layers.get("PoliceStationPoint", gpd.GeoDataFrame()),
+                        "ems": layers.get("EmsStationPoint", gpd.GeoDataFrame()),
+                        "hospital": layers.get("HospitalPoint", gpd.GeoDataFrame()),
+                    },
+                    "crs": str(layers["RoadCenterLine"].crs)
+                    if "RoadCenterLine" in layers
+                    else None,
                 },
-                "crs": str(layers["RoadCenterLine"].crs) if "RoadCenterLine" in layers else None,
-            }, f)
+                f,
+            )
         console.print("[green]Routing graph export complete![/green]")
 
     # Load to PostGIS
     if postgis:
-        console.print(f"[bold]Loading to PostGIS...[/bold]")
+        console.print("[bold]Loading to PostGIS...[/bold]")
         counts = load_to_postgis(layers, spec, postgis)
         console.print(f"[green]Loaded {sum(counts.values())} features to PostGIS[/green]")
 
@@ -540,7 +633,8 @@ def generate(
         console.print(
             f"[bold]Estimated population:[/bold] {est.population:,.0f} "
             f"(range {est.population_low:,.0f}–{est.population_high:,.0f}; "
-            f"{est.residential_units:,.0f} residential units × {est.household_size} persons/household, "
+            f"{est.residential_units:,.0f} residential units "
+            f"× {est.household_size} persons/household, "
             f"vacancy {est.vacancy_rate:.0%} — recorded in metadata layer)"
         )
         if est.daytime_population is not None:
@@ -556,8 +650,16 @@ def validate(
     config: Path | None = typer.Option(None, "--config", help="Town spec for reference"),
     esda: bool = typer.Option(False, "--esda", help="Run ESDA morphology checks (Moran's I)"),
     esda_layer: str = typer.Option("RoadCenterLine", "--esda-layer", help="Layer for ESDA checks"),
-    esda_variable: str = typer.Option("length", "--esda-variable", help="Numeric variable for Moran's I ('length' = geometry length; or a column name)"),
-    raster_check: bool = typer.Option(False, "--raster-check", help="Check DEM/terrain consistency (needs --dem or terrain.dem_path in --config)"),
+    esda_variable: str = typer.Option(
+        "length",
+        "--esda-variable",
+        help="Numeric variable for Moran's I ('length' = geometry length; or a column name)",
+    ),
+    raster_check: bool = typer.Option(
+        False,
+        "--raster-check",
+        help="Check DEM/terrain consistency (needs --dem or terrain.dem_path in --config)",
+    ),
     dem: Path | None = typer.Option(None, "--dem", help="DEM GeoTIFF for --raster-check"),
 ):
     """Validate a GeoPackage file."""
@@ -566,6 +668,7 @@ def validate(
     # Read all layers
     layers = {}
     import pyogrio
+
     # list_layers() returns (name, geometry_type) rows
     for layer_row in pyogrio.list_layers(input):
         layer_name = layer_row[0]
@@ -580,8 +683,12 @@ def validate(
         topo_report = validate_all_topology(layers, spec)
         schema_report = validate_schema_compliance(layers, spec)
 
-        console.print(f"Topology: {topo_report.error_count} errors, {topo_report.warning_count} warnings")
-        console.print(f"Schema: {schema_report.error_count} errors, {schema_report.warning_count} warnings")
+        console.print(
+            f"Topology: {topo_report.error_count} errors, {topo_report.warning_count} warnings"
+        )
+        console.print(
+            f"Schema: {schema_report.error_count} errors, {schema_report.warning_count} warnings"
+        )
 
     # QC checks
     if postgis:
@@ -591,7 +698,9 @@ def validate(
 
     # ESDA morphology checks (global Moran's I via libpysal/esda)
     if esda:
-        console.print(f"[bold]ESDA morphology: global Moran's I on {esda_layer} / {esda_variable}...[/bold]")
+        console.print(
+            f"[bold]ESDA morphology: global Moran's I on {esda_layer} / {esda_variable}...[/bold]"
+        )
         if esda_layer not in layers or len(layers[esda_layer]) == 0:
             console.print(f"[yellow]Layer {esda_layer} missing or empty — skipping ESDA.[/yellow]")
         else:
@@ -603,8 +712,10 @@ def validate(
                 gdf["_esda_length"] = gdf.geometry.length
                 variable = "_esda_length"
             elif variable not in gdf.columns:
-                console.print(f"[red]Variable '{variable}' not in layer {esda_layer} "
-                              f"(columns: {list(gdf.columns)}). Skipping ESDA.[/red]")
+                console.print(
+                    f"[red]Variable '{variable}' not in layer {esda_layer} "
+                    f"(columns: {list(gdf.columns)}). Skipping ESDA.[/red]"
+                )
                 variable = None
             if variable:
                 try:
@@ -623,8 +734,10 @@ def validate(
         console.print("[bold]Raster check: DEM terrain consistency...[/bold]")
         dem_path = dem or (getattr(spec.terrain, "dem_path", None) if spec else None)
         if not dem_path:
-            console.print("[yellow]No DEM supplied (--dem) and no terrain.dem_path in --config; "
-                          "skipping raster check.[/yellow]")
+            console.print(
+                "[yellow]No DEM supplied (--dem) and no terrain.dem_path in --config; "
+                "skipping raster check.[/yellow]"
+            )
 
         else:
             from .terrain import TerrainModel
@@ -642,10 +755,13 @@ def validate(
 
                 # Flow accumulation & streams
                 flow_acc = terrain.flow_accumulation()
-                n_stream_cells = int((flow_acc.values >= getattr(spec.terrain, "flow_accum_threshold", 1000)).sum())
+                n_stream_cells = int(
+                    (flow_acc.values >= getattr(spec.terrain, "flow_accum_threshold", 1000)).sum()
+                )
                 console.print(
                     f"Flow accumulation: max {_np.nanmax(flow_acc.values):.0f} cells, "
-                    f"stream cells (>= {getattr(spec.terrain, 'flow_accum_threshold', 1000)}): {n_stream_cells}"
+                    f"stream cells (>= {getattr(spec.terrain, 'flow_accum_threshold', 1000)}): "
+                    f"{n_stream_cells}"
                 )
 
                 # Ridges/valleys
@@ -658,18 +774,24 @@ def validate(
                 rcl = layers.get("RoadCenterLine")
                 if rcl is not None and "exceeds_max_grade" in rcl.columns:
                     n_over = int(rcl["exceeds_max_grade"].sum())
-                    console.print(f"RoadCenterLine segments exceeding max grade: {n_over}/{len(rcl)}")
+                    console.print(
+                        f"RoadCenterLine segments exceeding max grade: {n_over}/{len(rcl)}"
+                    )
                 else:
-                    console.print("No exceeds_max_grade column on RoadCenterLine "
-                                  "(regenerate with --dem to flag street grades).")
+                    console.print(
+                        "No exceeds_max_grade column on RoadCenterLine "
+                        "(regenerate with --dem to flag street grades)."
+                    )
 
                 parcels = layers.get("Parcel")
                 if parcels is not None and "overall_suitability" in parcels.columns:
                     avg_suit = float(parcels["overall_suitability"].mean())
                     console.print(f"Parcel terrain suitability: mean {avg_suit:.2f} (0-1 scale)")
                 else:
-                    console.print("No overall_suitability on Parcel "
-                                  "(regenerate with --dem for terrain-informed zoning).")
+                    console.print(
+                        "No overall_suitability on Parcel "
+                        "(regenerate with --dem for terrain-informed zoning)."
+                    )
 
             except Exception as exc:  # noqa: BLE001 - report, don't crash validation
                 console.print(f"[red]Raster check failed: {exc}[/red]")
@@ -678,10 +800,22 @@ def validate(
 @app.command()
 def population(
     input: Path = typer.Argument(..., help="GeoPackage file with BuildingFootprint layer"),
-    household_size: float = typer.Option(2.5, "--household-size", help="Assumed persons per occupied dwelling unit"),
-    vacancy_rate: float = typer.Option(0.08, "--vacancy-rate", help="Assumed fraction of dwelling units unoccupied, 0-1"),
-    sqm_per_person: float = typer.Option(40.0, "--sqm-per-person", help="Assumed residential m2 per person for the floor-area cross-check"),
-    layer: str = typer.Option("BuildingFootprint", "--layer", help="Building layer to estimate from (falls back to Building3D)"),
+    household_size: float = typer.Option(
+        2.5, "--household-size", help="Assumed persons per occupied dwelling unit"
+    ),
+    vacancy_rate: float = typer.Option(
+        0.08, "--vacancy-rate", help="Assumed fraction of dwelling units unoccupied, 0-1"
+    ),
+    sqm_per_person: float = typer.Option(
+        40.0,
+        "--sqm-per-person",
+        help="Assumed residential m2 per person for the floor-area cross-check",
+    ),
+    layer: str = typer.Option(
+        "BuildingFootprint",
+        "--layer",
+        help="Building layer to estimate from (falls back to Building3D)",
+    ),
     as_json: bool = typer.Option(False, "--json", help="Print the estimate as JSON"),
 ):
     """Estimate population for an existing town from its buildings.
@@ -705,8 +839,7 @@ def population(
             use_layer = "Building3D"
         else:
             raise typer.BadParameter(
-                f"No '{layer}' (or Building3D) layer in {input}; "
-                f"layers: {layer_names}"
+                f"No '{layer}' (or Building3D) layer in {input}; layers: {layer_names}"
             )
     buildings = gpd.read_file(input, layer=use_layer)
     schools = None
@@ -743,7 +876,10 @@ def population(
     table.add_row("Vacancy rate (assumed)", f"{vacancy_rate:.0%}")
     table.add_row("Population (units method)", f"{estimate.population:,.0f}")
     table.add_row("Population (floor-area method)", f"{estimate.population_floor_area:,.0f}")
-    table.add_row("Population range (envelope)", f"{estimate.population_low:,.0f} – {estimate.population_high:,.0f}")
+    table.add_row(
+        "Population range (envelope)",
+        f"{estimate.population_low:,.0f} – {estimate.population_high:,.0f}",
+    )
     if estimate.daytime_population is not None:
         table.add_row("Daytime population", f"{estimate.daytime_population:,.0f}")
     console.print(table)
@@ -789,25 +925,31 @@ def nena_report(
         fields = layer_def.get("fields", []) or []
         total_fields += len(fields)
         n_required = sum(1 for fld in fields if fld.get("required"))
-        ws_summary.append([
-            layer_name,
-            layer_def.get("table_name", ""),
-            layer_def.get("geometry_type", ""),
-            len(fields),
-            n_required,
-        ])
+        ws_summary.append(
+            [
+                layer_name,
+                layer_def.get("table_name", ""),
+                layer_def.get("geometry_type", ""),
+                len(fields),
+                n_required,
+            ]
+        )
         ws = wb.create_sheet(title=str(layer_name)[:31])
         ws.append(["Field", "Type", "Length", "Required", "Domain", "Description"])
         for fld in fields:
             domain = fld.get("domain")
-            ws.append([
-                fld.get("name", ""),
-                fld.get("type", ""),
-                fld.get("length", ""),
-                bool(fld.get("required", False)),
-                ", ".join(str(d) for d in domain) if isinstance(domain, list) else (domain or ""),
-                fld.get("description", ""),
-            ])
+            ws.append(
+                [
+                    fld.get("name", ""),
+                    fld.get("type", ""),
+                    fld.get("length", ""),
+                    bool(fld.get("required", False)),
+                    ", ".join(str(d) for d in domain)
+                    if isinstance(domain, list)
+                    else (domain or ""),
+                    fld.get("description", ""),
+                ]
+            )
     ws_summary.append([])
     ws_summary.append(["Total layers", len(layers_schema)])
     ws_summary.append(["Total fields", total_fields])
@@ -815,14 +957,17 @@ def nena_report(
 
     output.parent.mkdir(parents=True, exist_ok=True)
     wb.save(output)
-    console.print(f"[green]NENA schema report written: {output} "
-                  f"({len(layers_schema)} layers, {total_fields} fields)[/green]")
+    console.print(
+        f"[green]NENA schema report written: {output} "
+        f"({len(layers_schema)} layers, {total_fields} fields)[/green]"
+    )
 
 
 @app.command()
 def version():
     """Show version information."""
     from . import __version__
+
     console.print(f"SynthGIS v{__version__}")
 
 
@@ -831,21 +976,29 @@ def serve_routing(
     gpkg: Path = typer.Argument(..., help="GeoPackage file with street network"),
     host: str = typer.Option("0.0.0.0", "--host", help="Host to bind to"),
     port: int = typer.Option(8000, "--port", "-p", help="Port to bind to"),
-    graph_pickle: Path | None = typer.Option(None, "--graph-pickle", help="Pre-exported routing graph pickle"),
+    graph_pickle: Path | None = typer.Option(
+        None, "--graph-pickle", help="Pre-exported routing graph pickle"
+    ),
 ):
     """Start the FastAPI routing service."""
     import uvicorn
-    from .services.routing_api import app as routing_app, routing_service
-    
+
+    from .services.routing_api import app as routing_app
+    from .services.routing_api import routing_service
+
     console.print(f"[bold]Loading routing data from {gpkg}...[/bold]")
-    
+
     if graph_pickle and graph_pickle.exists():
         routing_service.load_from_pickle(graph_pickle)
-        console.print(f"[green]Loaded graph from pickle: {len(routing_service.graph)} nodes[/green]")
+        console.print(
+            f"[green]Loaded graph from pickle: {len(routing_service.graph)} nodes[/green]"
+        )
     else:
         routing_service.load_from_geopackage(gpkg)
-        console.print(f"[green]Built graph from GeoPackage: {len(routing_service.graph)} nodes[/green]")
-    
+        console.print(
+            f"[green]Built graph from GeoPackage: {len(routing_service.graph)} nodes[/green]"
+        )
+
     console.print(f"[bold]Starting routing service on {host}:{port}[/bold]")
     uvicorn.run(routing_app, host=host, port=port)
 
@@ -858,6 +1011,7 @@ def serve_lost(
 ):
     """Start the LoST (Location-to-Service Translation) service."""
     import uvicorn
+
     from .services import create_lost_app
 
     # LoSTService swallows per-layer read errors, so without this guard a
@@ -878,12 +1032,15 @@ def export_graph(
 ):
     """Export routing graph from GeoPackage as pickle for fast service startup."""
     from .services.routing_api import RoutingService
-    
+
     console.print(f"[bold]Building routing graph from {gpkg}...[/bold]")
     service = RoutingService()
     service.load_from_geopackage(gpkg)
     service.save_pickle(output)
-    console.print(f"[green]Saved graph to {output} ({len(service.graph)} nodes, {service.graph.number_of_edges()} edges)[/green]")
+    console.print(
+        f"[green]Saved graph to {output} "
+        f"({len(service.graph)} nodes, {service.graph.number_of_edges()} edges)[/green]"
+    )
 
 
 @app.command()
@@ -891,8 +1048,20 @@ def buildings_3d(
     input: Path = typer.Argument(..., help="Input GeoPackage with 2D buildings"),
     output: Path = typer.Option(..., "--output", "-o", help="Output GeoPackage with 3D buildings"),
     dem: Path | None = typer.Option(None, "--dem", help="DEM raster for ground elevation"),
-    config: Path | None = typer.Option(None, "--config", "-c", help="Town spec YAML (default: config/town_spec.yaml if present, else built from the GeoPackage metadata)"),
-    seed: int | None = typer.Option(None, "--seed", help="Override master seed (default: master_seed from the metadata layer, else spec seed)"),
+    config: Path | None = typer.Option(
+        None,
+        "--config",
+        "-c",
+        help=(
+            "Town spec YAML (default: config/town_spec.yaml if present, "
+            "else built from the GeoPackage metadata)"
+        ),
+    ),
+    seed: int | None = typer.Option(
+        None,
+        "--seed",
+        help="Override master seed (default: master_seed from the metadata layer, else spec seed)",
+    ),
 ):
     """Convert 2D buildings to 3D (Z-enabled) in a GeoPackage.
 
@@ -900,7 +1069,7 @@ def buildings_3d(
     GeoPackage — both are exported by ``generate``. Zone/roof/floor-height
     choices come from the spec (``--config``, or the repo default spec).
     """
-    from .buildings import generate_buildings_3d, add_ground_elevation_to_parcels
+    from .buildings import add_ground_elevation_to_parcels, generate_buildings_3d
 
     if not input.exists():
         raise typer.BadParameter(f"GeoPackage not found: {input}")
@@ -913,14 +1082,16 @@ def buildings_3d(
         parcels = gpd.GeoDataFrame()
 
     # Spec: --config > repo default > minimal spec from metadata layer
-    from .config import load_town_spec, TownSpec
+    from .config import load_town_spec
     from .seeding import SeedState
 
     metadata: dict[str, str] = {}
     try:
         meta_gdf = gpd.read_file(input, layer="metadata")
         if {"key", "value"}.issubset(meta_gdf.columns):
-            metadata = {str(k): str(v) for k, v in zip(meta_gdf["key"], meta_gdf["value"])}
+            metadata = {
+                str(k): str(v) for k, v in zip(meta_gdf["key"], meta_gdf["value"], strict=False)
+            }
     except Exception:  # noqa: BLE001 - metadata is helpful, not required
         pass
 
@@ -936,25 +1107,41 @@ def buildings_3d(
 
         extent = {"minx": 0, "maxx": 1000, "miny": 0, "maxy": 1000}
         if metadata.get("extent"):
-            try:
+            with contextlib.suppress(Exception):  # noqa: BLE001
                 extent = _json.loads(metadata["extent"])
-            except Exception:  # noqa: BLE001
-                pass
         _lvl = {"road_class": "LO", "speed_mph": 25}
-        spec = TownSpec.model_validate({
-            "extent": extent,
-            "street_hierarchy": {"arterial": _lvl, "collector": _lvl,
-                                 "local": _lvl, "cul_de_sac": _lvl},
-            "zoning": {
-                z: {"proportion": p, "min_parcel_sqm": 400, "max_parcel_sqm": 2000,
-                    "setback_m": 6, "building_coverage": 0.35, "floors": [1, 2]}
-                for z, p in (("residential", 0.65), ("commercial", 0.20),
-                             ("industrial", 0.10), ("civic", 0.05))
-            },
-            "crs": {"projected": metadata.get("crs_projected", "EPSG:3857"),
-                    "geographic": metadata.get("crs_geographic", "EPSG:4326")},
-            "metadata": {"name": metadata.get("town_name", "Synthetic Town")},
-        })
+        spec = TownSpec.model_validate(
+            {
+                "extent": extent,
+                "street_hierarchy": {
+                    "arterial": _lvl,
+                    "collector": _lvl,
+                    "local": _lvl,
+                    "cul_de_sac": _lvl,
+                },
+                "zoning": {
+                    z: {
+                        "proportion": p,
+                        "min_parcel_sqm": 400,
+                        "max_parcel_sqm": 2000,
+                        "setback_m": 6,
+                        "building_coverage": 0.35,
+                        "floors": [1, 2],
+                    }
+                    for z, p in (
+                        ("residential", 0.65),
+                        ("commercial", 0.20),
+                        ("industrial", 0.10),
+                        ("civic", 0.05),
+                    )
+                },
+                "crs": {
+                    "projected": metadata.get("crs_projected", "EPSG:3857"),
+                    "geographic": metadata.get("crs_geographic", "EPSG:4326"),
+                },
+                "metadata": {"name": metadata.get("town_name", "Synthetic Town")},
+            }
+        )
 
     # Seed: --seed > metadata master_seed > spec seed > 42
     resolved_seed = seed
@@ -968,13 +1155,17 @@ def buildings_3d(
     seed_state = SeedState.from_master(resolved_seed)
 
     if dem:
-        console.print(f"[bold]Adding ground elevation from DEM...[/bold]")
+        console.print("[bold]Adding ground elevation from DEM...[/bold]")
         if len(parcels) > 0:
             parcels = add_ground_elevation_to_parcels(parcels, dem)
             # Carry parcel elevation onto buildings (generate_buildings_3d
             # reads ground_elevation per building)
-            if "ground_elevation" in parcels.columns and "parcel_id" in buildings.columns and "parcel_id" in parcels.columns:
-                elev = dict(zip(parcels["parcel_id"], parcels["ground_elevation"]))
+            if (
+                "ground_elevation" in parcels.columns
+                and "parcel_id" in buildings.columns
+                and "parcel_id" in parcels.columns
+            ):
+                elev = dict(zip(parcels["parcel_id"], parcels["ground_elevation"], strict=False))
                 buildings = buildings.copy()
                 buildings["ground_elevation"] = buildings["parcel_id"].map(elev).fillna(0.0)
         else:
@@ -982,9 +1173,10 @@ def buildings_3d(
 
     console.print(f"[bold]Generating 3D buildings (seed={resolved_seed})...[/bold]")
     buildings_3d = generate_buildings_3d(buildings, spec, seed_state)
-    
+
     # Export
     import pyogrio
+
     pyogrio.write_dataframe(buildings_3d, output, layer="Building3D", driver="GPKG")
     console.print(f"[green]3D buildings written to {output}[/green]")
 
@@ -997,7 +1189,9 @@ app.add_typer(version_app, name="version")
 
 @version_app.command("init")
 def version_init(
-    town_dir: Path = typer.Argument(..., help="Town directory (contains .gpkg or .synthgis_version)"),
+    town_dir: Path = typer.Argument(
+        ..., help="Town directory (contains .gpkg or .synthgis_version)"
+    ),
     version: str = typer.Option("1.0.0", "--version", "-v", help="Initial version"),
     base: str | None = typer.Option(None, "--base", help="Base version for branching"),
 ):
@@ -1012,15 +1206,17 @@ def version_init(
 
 @version_app.command("show")
 def version_show(
-    town_dir: Path = typer.Argument(..., help="Town directory (contains .gpkg or .synthgis_version)"),
+    town_dir: Path = typer.Argument(
+        ..., help="Town directory (contains .gpkg or .synthgis_version)"
+    ),
 ):
     """Show current version info."""
     manager = VersionManager(town_dir)
     version_obj = manager.load()
     if not version_obj:
         console.print("[red]No version tracking initialized.[/red]")
-        raise typer.Exit(1)
-    
+        raise typer.Exit(1) from None
+
     console.print(f"[bold]Version:[/bold] {version_obj.version}")
     console.print(f"  Base: {version_obj.base_version or 'none'}")
     console.print(f"  Tags: {version_obj.tags or 'none'}")
@@ -1028,27 +1224,35 @@ def version_show(
     if version_obj.changelog:
         console.print("  Recent changes:")
         for entry in version_obj.changelog[-5:]:
-            console.print(f"  - [{entry.change_type.value}] {entry.description} ({entry.timestamp})")
+            console.print(
+                f"  - [{entry.change_type.value}] {entry.description} ({entry.timestamp})"
+            )
 
 
 @version_app.command("bump")
 def version_bump(
     town_dir: Path = typer.Argument(..., help="Town directory"),
-    change_type: str = typer.Option("patch", "--type", "-t", help="Change type: major, minor, patch, metadata"),
+    change_type: str = typer.Option(
+        "patch", "--type", "-t", help="Change type: major, minor, patch, metadata"
+    ),
 ):
     """Bump version (major/minor/patch/metadata)."""
     manager = VersionManager(town_dir)
     version_obj = manager.load()
     if not version_obj:
-        console.print("[red]No version tracking initialized. Run 'synthgis version init' first.[/red]")
-        raise typer.Exit(1)
-    
+        console.print(
+            "[red]No version tracking initialized. Run 'synthgis version init' first.[/red]"
+        )
+        raise typer.Exit(1) from None
+
     try:
         ct = ChangeType(change_type)
     except ValueError:
-        console.print(f"[red]Invalid change type: {change_type}. Use: major, minor, patch, metadata[/red]")
-        raise typer.Exit(1)
-    
+        console.print(
+            f"[red]Invalid change type: {change_type}. Use: major, minor, patch, metadata[/red]"
+        )
+        raise typer.Exit(1) from None
+
     new_version = manager.bump_version(ct)
     console.print(f"[green]Bumped version: {version_obj.version} -> {new_version.version}[/green]")
 
@@ -1064,23 +1268,24 @@ def version_changelog(
     version_obj = manager.load()
     if not version_obj:
         console.print("[red]No version tracking initialized.[/red]")
-        raise typer.Exit(1)
-    
+        raise typer.Exit(1) from None
+
     entries = version_obj.changelog
     if since:
         from packaging.version import parse as parse_version
+
         target = parse_version(since)
         entries = [e for e in entries if parse_version(e.version) > target]
-    
+
     entries = entries[-limit:]
-    
+
     table = Table(title=f"Changelog (v{version_obj.version})")
     table.add_column("Version", style="cyan")
     table.add_column("Type", style="magenta")
     table.add_column("Category", style="yellow")
     table.add_column("Description")
     table.add_column("Date", style="dim")
-    
+
     for entry in entries:
         table.add_row(
             entry.version,
@@ -1096,8 +1301,12 @@ def version_changelog(
 def version_add(
     town_dir: Path = typer.Argument(..., help="Town directory"),
     description: str = typer.Argument(..., help="Change description"),
-    change_type: str = typer.Option("patch", "--type", "-t", help="Change type: major, minor, patch, metadata"),
-    category: str = typer.Option("data", "--category", "-c", help="Category: schema, data, config, metadata, crs, extent"),
+    change_type: str = typer.Option(
+        "patch", "--type", "-t", help="Change type: major, minor, patch, metadata"
+    ),
+    category: str = typer.Option(
+        "data", "--category", "-c", help="Category: schema, data, config, metadata, crs, extent"
+    ),
     layer: str | None = typer.Option(None, "--layer", help="Affected layer"),
     delta: int = typer.Option(0, "--delta", help="Feature count delta"),
     details: str | None = typer.Option(None, "--details", help="Additional details as JSON"),
@@ -1107,24 +1316,25 @@ def version_add(
     version_obj = manager.load()
     if not version_obj:
         console.print("[red]No version tracking initialized.[/red]")
-        raise typer.Exit(1)
-    
+        raise typer.Exit(1) from None
+
     try:
         ct = ChangeType(change_type)
         cat = ChangeCategory(category)
     except ValueError as e:
         console.print(f"[red]Invalid type/category: {e}[/red]")
-        raise typer.Exit(1)
-    
+        raise typer.Exit(1) from None
+
     details_dict = {}
     if details:
         import json
+
         try:
             details_dict = json.loads(details)
         except json.JSONDecodeError:
             console.print("[red]Invalid JSON for --details[/red]")
-            raise typer.Exit(1)
-    
+            raise typer.Exit(1) from None
+
     entry = ChangeEntry(
         version=version_obj.version,
         change_type=ct,
@@ -1134,7 +1344,7 @@ def version_add(
         layer_affected=layer,
         feature_count_delta=delta,
     )
-    
+
     manager.add_change(entry)
     console.print(f"[green]Added changelog entry:[/green] {entry.description}")
 
@@ -1149,8 +1359,8 @@ def version_tag(
     version_obj = manager.load()
     if not version_obj:
         console.print("[red]No version tracking initialized.[/red]")
-        raise typer.Exit(1)
-    
+        raise typer.Exit(1) from None
+
     manager.tag_version(tag_name)
     console.print(f"[green]Tagged v{version_obj.version} as '{tag_name}'[/green]")
 
@@ -1166,20 +1376,21 @@ def version_diff(
     version_obj = manager.load()
     if not version_obj:
         console.print("[red]No version tracking initialized.[/red]")
-        raise typer.Exit(1)
-    
+        raise typer.Exit(1) from None
+
     to_ver = to_version or version_obj.version
-    
+
     changes = version_obj.get_changes_since(from_version)
     if to_version:
         from packaging.version import parse as parse_version
+
         target = parse_version(to_ver)
         changes = [e for e in changes if parse_version(e.version) <= target]
-    
+
     if not changes:
         console.print(f"No changes between {from_version} and {to_ver}")
         return
-    
+
     table = Table(title=f"Changes: {from_version} -> {to_ver}")
     table.add_column("Version", style="cyan")
     table.add_column("Type", style="magenta")
@@ -1187,7 +1398,7 @@ def version_diff(
     table.add_column("Description")
     table.add_column("Layer", style="green")
     table.add_column("Date", style="dim")
-    
+
     for entry in changes:
         table.add_row(
             entry.version,
@@ -1210,8 +1421,8 @@ def version_export(
     version_obj = manager.load()
     if not version_obj:
         console.print("[red]No version tracking initialized.[/red]")
-        raise typer.Exit(1)
-    
+        raise typer.Exit(1) from None
+
     output.write_text(json.dumps(version_obj.to_dict(), indent=2))
     console.print(f"[green]Exported version data to {output}[/green]")
 
@@ -1239,7 +1450,9 @@ expand_app = typer.Typer(help="Incremental town expansion")
 app.add_typer(expand_app, name="expand")
 
 
-def _parse_density_gradient(ctx: typer.Context, param: typer.CallbackParam, value: str | DensityGradient) -> DensityGradient:
+def _parse_density_gradient(
+    _ctx: typer.Context, _param: typer.CallbackParam, value: str | DensityGradient
+) -> DensityGradient:
     """Parse density gradient from string: center:edge:decay_type:decay_rate"""
     if isinstance(value, DensityGradient):
         return value
@@ -1256,7 +1469,9 @@ def _parse_density_gradient(ctx: typer.Context, param: typer.CallbackParam, valu
     return DensityGradient()
 
 
-def _parse_triggers(ctx: typer.Context, param: typer.CallbackParam, value: str | GrowthTriggers) -> GrowthTriggers:
+def _parse_triggers(
+    _ctx: typer.Context, _param: typer.CallbackParam, value: str | GrowthTriggers
+) -> GrowthTriggers:
     """Parse growth triggers from string: pop:density:time:ratio"""
     if isinstance(value, GrowthTriggers):
         return value
@@ -1275,7 +1490,7 @@ def _parse_triggers(ctx: typer.Context, param: typer.CallbackParam, value: str |
     return GrowthTriggers(**kwargs)
 
 
-def _parse_overrides(ctx: typer.Context, param: typer.CallbackParam, value: str) -> dict:
+def _parse_overrides(_ctx: typer.Context, _param: typer.CallbackParam, value: str) -> dict:
     """Parse JSON overrides."""
     if not value:
         return {}
@@ -1286,19 +1501,34 @@ def _parse_overrides(ctx: typer.Context, param: typer.CallbackParam, value: str)
 def expand_preview(
     town_gpkg: Path = typer.Argument(..., help="Input town GeoPackage"),
     mode: ExpansionMode = typer.Option(ExpansionMode.RADIAL, "--mode", "-m", help="Expansion mode"),
-    profile: ExpansionProfileEnum = typer.Option(ExpansionProfileEnum.SUBURBAN, "--profile", "-p", help="Expansion profile"),
+    profile: ExpansionProfileEnum = typer.Option(
+        ExpansionProfileEnum.SUBURBAN, "--profile", "-p", help="Expansion profile"
+    ),
     area: float = typer.Option(50.0, "--area", "-a", help="Expansion area in hectares"),
-    direction: float | None = typer.Option(None, "--direction", "-d", help="Direction in degrees (corridor/satellite)"),
+    direction: float | None = typer.Option(
+        None, "--direction", "-d", help="Direction in degrees (corridor/satellite)"
+    ),
     distance: float = typer.Option(2000.0, "--distance", help="Satellite distance (meters)"),
     width: float = typer.Option(500.0, "--width", help="Corridor width (meters)"),
-    density: str = typer.Option("0.7:0.3:exponential:1.5", "--density", callback=_parse_density_gradient, help="Density gradient: center:edge:decay_type:decay_rate"),
-    triggers: str = typer.Option("", "--triggers", callback=_parse_triggers, help="Growth triggers: pop:density:time:ratio"),
-    street_overrides: str = typer.Option("", "--street-overrides", callback=_parse_overrides, help="Street hierarchy JSON overrides"),
-    zoning_overrides: str = typer.Option("", "--zoning-overrides", callback=_parse_overrides, help="Zoning JSON overrides"),
+    density: str = typer.Option(
+        "0.7:0.3:exponential:1.5",
+        "--density",
+        callback=_parse_density_gradient,
+        help="Density gradient: center:edge:decay_type:decay_rate",
+    ),
+    triggers: str = typer.Option(
+        "", "--triggers", callback=_parse_triggers, help="Growth triggers: pop:density:time:ratio"
+    ),
+    street_overrides: str = typer.Option(
+        "", "--street-overrides", callback=_parse_overrides, help="Street hierarchy JSON overrides"
+    ),
+    zoning_overrides: str = typer.Option(
+        "", "--zoning-overrides", callback=_parse_overrides, help="Zoning JSON overrides"
+    ),
 ):
     """Preview expansion without executing."""
     console.print(f"[bold]Previewing expansion for {town_gpkg}[/bold]")
-    
+
     expander = TownExpander(town_gpkg)
     config = ExpansionConfig(
         mode=mode,
@@ -1312,33 +1542,46 @@ def expand_preview(
         street_hierarchy_override=street_overrides if street_overrides else None,
         zoning_override=zoning_overrides if zoning_overrides else None,
     )
-    
+
     preview = expander.preview_expansion(config)
-    
+
     if "error" in preview:
         console.print(f"[red]Error:[/red] {preview['error']}")
-        raise typer.Exit(1)
-    
+        raise typer.Exit(1) from None
+
     table = Table(title=f"Expansion Preview: {config.mode.value} ({config.profile.value})")
     table.add_column("Parameter", style="cyan")
     table.add_column("Value", style="green")
-    
+
     table.add_row("Mode", config.mode.value)
     table.add_row("Profile", config.profile.value)
     table.add_row("Area", f"{config.expansion_area_ha} ha")
-    table.add_row("Direction", f"{config.direction_deg}°" if config.direction_deg is not None else "N/A")
-    table.add_row("Corridor Width", f"{config.corridor_width_m} m" if config.mode == ExpansionMode.CORRIDOR else "N/A")
-    table.add_row("Satellite Distance", f"{config.satellite_distance_m} m" if config.mode == ExpansionMode.SATELLITE else "N/A")
-    table.add_row("Density Gradient", f"center={config.density_gradient.center_density}, edge={config.density_gradient.edge_density}, decay={config.density_gradient.decay_type}:{config.density_gradient.decay_rate}")
+    table.add_row(
+        "Direction", f"{config.direction_deg}°" if config.direction_deg is not None else "N/A"
+    )
+    table.add_row(
+        "Corridor Width",
+        f"{config.corridor_width_m} m" if config.mode == ExpansionMode.CORRIDOR else "N/A",
+    )
+    table.add_row(
+        "Satellite Distance",
+        f"{config.satellite_distance_m} m" if config.mode == ExpansionMode.SATELLITE else "N/A",
+    )
+    table.add_row(
+        "Density Gradient",
+        f"center={config.density_gradient.center_density}, "
+        f"edge={config.density_gradient.edge_density}, "
+        f"decay={config.density_gradient.decay_type}:{config.density_gradient.decay_rate}",
+    )
     table.add_row("Est. Area", f"{preview['area_ha']:.1f} ha")
-    table.add_row("Overlaps Existing", "Yes" if preview['overlaps_existing'] else "No")
-    
+    table.add_row("Overlaps Existing", "Yes" if preview["overlaps_existing"] else "No")
+
     console.print(table)
-    
+
     est_table = Table(title="Estimated Features")
     est_table.add_column("Feature", style="cyan")
     est_table.add_column("Count", style="green")
-    for feat, count in preview['estimated_features'].items():
+    for feat, count in preview["estimated_features"].items():
         est_table.add_row(feat.capitalize(), str(count))
     console.print(est_table)
 
@@ -1348,26 +1591,45 @@ def expand_run(
     town_gpkg: Path = typer.Argument(..., help="Input town GeoPackage"),
     output: Path = typer.Option(..., "--output", "-o", help="Output GeoPackage"),
     mode: ExpansionMode = typer.Option(ExpansionMode.RADIAL, "--mode", "-m", help="Expansion mode"),
-    profile: ExpansionProfileEnum = typer.Option(ExpansionProfileEnum.SUBURBAN, "--profile", "-p", help="Expansion profile"),
+    profile: ExpansionProfileEnum = typer.Option(
+        ExpansionProfileEnum.SUBURBAN, "--profile", "-p", help="Expansion profile"
+    ),
     area: float = typer.Option(50.0, "--area", "-a", help="Expansion area in hectares"),
-    direction: float | None = typer.Option(None, "--direction", "-d", help="Direction in degrees (corridor/satellite)"),
+    direction: float | None = typer.Option(
+        None, "--direction", "-d", help="Direction in degrees (corridor/satellite)"
+    ),
     distance: float = typer.Option(2000.0, "--distance", help="Satellite distance (meters)"),
     width: float = typer.Option(500.0, "--width", help="Corridor width (meters)"),
-    density: str = typer.Option("0.7:0.3:exponential:1.5", "--density", callback=_parse_density_gradient, help="Density gradient: center:edge:decay_type:decay_rate"),
-    triggers: str = typer.Option("", "--triggers", callback=_parse_triggers, help="Growth triggers: pop:density:time:ratio"),
-    street_overrides: str = typer.Option("", "--street-overrides", callback=_parse_overrides, help="Street hierarchy JSON overrides"),
-    zoning_overrides: str = typer.Option("", "--zoning-overrides", callback=_parse_overrides, help="Zoning JSON overrides"),
-    version_type: str = typer.Option("minor", "--version-type", help="Version change type: major, minor, patch, metadata"),
+    density: str = typer.Option(
+        "0.7:0.3:exponential:1.5",
+        "--density",
+        callback=_parse_density_gradient,
+        help="Density gradient: center:edge:decay_type:decay_rate",
+    ),
+    triggers: str = typer.Option(
+        "", "--triggers", callback=_parse_triggers, help="Growth triggers: pop:density:time:ratio"
+    ),
+    street_overrides: str = typer.Option(
+        "", "--street-overrides", callback=_parse_overrides, help="Street hierarchy JSON overrides"
+    ),
+    zoning_overrides: str = typer.Option(
+        "", "--zoning-overrides", callback=_parse_overrides, help="Zoning JSON overrides"
+    ),
+    version_type: str = typer.Option(
+        "minor", "--version-type", help="Version change type: major, minor, patch, metadata"
+    ),
     version_desc: str = typer.Option("", "--version-desc", help="Version description"),
-    seed: int | None = typer.Option(None, "--seed", help="Override master seed"),
+    _seed: int | None = typer.Option(None, "--seed", help="Override master seed"),
     no_version: bool = typer.Option(False, "--no-version", help="Don't create new version"),
-    no_connect: bool = typer.Option(False, "--no-connect", help="Don't connect to existing network"),
+    no_connect: bool = typer.Option(
+        False, "--no-connect", help="Don't connect to existing network"
+    ),
 ):
     """Execute town expansion."""
-    console.print(f"[bold blue]SynthGIS[/bold blue] - Expanding town...")
-    
+    console.print("[bold blue]SynthGIS[/bold blue] - Expanding town...")
+
     expander = TownExpander(town_gpkg)
-    
+
     config = ExpansionConfig(
         mode=mode,
         profile=profile,
@@ -1384,21 +1646,21 @@ def expand_run(
         version_change_type=version_type,
         version_description=version_desc or f"Expansion: {mode.value} ({area} ha)",
     )
-    
+
     with console.status(f"[bold]Running {mode.value} expansion...[/bold]"):
         result = expander.expand(config)
-    
+
     if not result.success:
         console.print(f"[red]Expansion failed:[/red] {'; '.join(result.warnings)}")
-        raise typer.Exit(1)
-    
-    console.print(f"[green]Expansion successful![/green]")
+        raise typer.Exit(1) from None
+
+    console.print("[green]Expansion successful![/green]")
     console.print(f"  Area added: {result.area_added_ha:.1f} ha")
     console.print(f"  Features added: {result.features_added}")
     console.print(f"  Connections: {result.connections_made}")
     if result.version:
         console.print(f"  New version: {result.version}")
-    
+
     # Export updated town
     console.print(f"[bold]Exporting to {output}...[/bold]")
     expander.export_updated_town(output)
@@ -1418,16 +1680,24 @@ def assemble_region_preview(
     town_gpkgs: list[Path] = typer.Argument(..., help="Town GeoPackage paths (2+)"),
     region_name: str = typer.Option("SynthRegion", "--name", "-n", help="Region name"),
     crs: str = typer.Option("EPSG:3857", "--crs", help="Regional CRS"),
-    connectors: bool = typer.Option(True, "--connectors/--no-connectors", help="Generate connector infrastructure"),
-    boundaries: bool = typer.Option(True, "--boundaries/--no-boundaries", help="Harmonize service boundaries"),
-    routing: bool = typer.Option(True, "--routing/--no-routing", help="Build regional routing graph"),
+    _connectors: bool = typer.Option(
+        True, "--connectors/--no-connectors", help="Generate connector infrastructure"
+    ),
+    boundaries: bool = typer.Option(
+        True, "--boundaries/--no-boundaries", help="Harmonize service boundaries"
+    ),
+    routing: bool = typer.Option(
+        True, "--routing/--no-routing", help="Build regional routing graph"
+    ),
 ):
     """Preview regional assembly without executing."""
     console.print(f"[bold]Previewing regional assembly: {region_name}[/bold]")
 
     if len(town_gpkgs) < 2:
-        console.print("[red]Error:[/red] At least 2 town GeoPackages required for regional assembly")
-        raise typer.Exit(1)
+        console.print(
+            "[red]Error:[/red] At least 2 town GeoPackages required for regional assembly"
+        )
+        raise typer.Exit(1) from None
 
     spec = RegionSpec(
         name=region_name,
@@ -1449,7 +1719,7 @@ def assemble_region_preview(
     table.add_row("Region Name", region_name)
     table.add_row("Towns", str(len(town_gpkgs)))
     table.add_row("CRS", crs)
-    table.add_row("Connectors", "Yes" if connectors else "No")
+    table.add_row("Connectors", "Yes" if _connectors else "No")
     table.add_row("Service Boundaries", "Yes" if boundaries else "No")
     table.add_row("Regional Routing", "Yes" if routing else "No")
 
@@ -1481,17 +1751,25 @@ def assemble_region_run(
     output: Path = typer.Option(..., "--output", "-o", help="Output regional GeoPackage"),
     region_name: str = typer.Option("SynthRegion", "--name", "-n", help="Region name"),
     crs: str = typer.Option("EPSG:3857", "--crs", help="Regional CRS"),
-    connectors: bool = typer.Option(True, "--connectors/--no-connectors", help="Generate connector infrastructure"),
-    boundaries: bool = typer.Option(True, "--boundaries/--no-boundaries", help="Harmonize service boundaries"),
-    routing: bool = typer.Option(True, "--routing/--no-routing", help="Build regional routing graph"),
+    _connectors: bool = typer.Option(
+        True, "--connectors/--no-connectors", help="Generate connector infrastructure"
+    ),
+    boundaries: bool = typer.Option(
+        True, "--boundaries/--no-boundaries", help="Harmonize service boundaries"
+    ),
+    routing: bool = typer.Option(
+        True, "--routing/--no-routing", help="Build regional routing graph"
+    ),
     seed: int | None = typer.Option(None, "--seed", help="Master seed for reproducible generation"),
 ):
     """Execute regional assembly and merge towns into a region."""
     console.print(f"[bold blue]SynthGIS[/bold blue] - Assembling region: {region_name}...")
 
     if len(town_gpkgs) < 2:
-        console.print("[red]Error:[/red] At least 2 town GeoPackages required for regional assembly")
-        raise typer.Exit(1)
+        console.print(
+            "[red]Error:[/red] At least 2 town GeoPackages required for regional assembly"
+        )
+        raise typer.Exit(1) from None
 
     spec = RegionSpec(
         name=region_name,
@@ -1510,15 +1788,19 @@ def assemble_region_run(
 
     if not result.success:
         console.print(f"[red]Assembly failed:[/red] {'; '.join(result.warnings)}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
-    console.print(f"[green]Region assembled successfully![/green]")
+    console.print("[green]Region assembled successfully![/green]")
     console.print(f"  Towns: {len(result.towns)}")
     console.print(f"  Area: {result.area_sq_km:.1f} sq km")
     console.print(f"  Est. Population: {result.total_population}")
     console.print(f"  Connectors: {list(result.connectors.keys())}")
     if result.regional_routing_graph is not None:
-        console.print(f"  Routing Graph: {result.regional_routing_graph.number_of_nodes()} nodes, {result.regional_routing_graph.number_of_edges()} edges")
+        console.print(
+            f"  Routing Graph: "
+            f"{result.regional_routing_graph.number_of_nodes()} nodes, "
+            f"{result.regional_routing_graph.number_of_edges()} edges"
+        )
 
     # Export region
     console.print(f"[bold]Exporting to {output}...[/bold]")
@@ -1550,7 +1832,7 @@ def simulate_ca(
     from .expansion import TownExpander
     from .seeding import SeedState
 
-    console.print(f"[bold blue]SynthGIS[/bold blue] - Running CA growth simulation...")
+    console.print("[bold blue]SynthGIS[/bold blue] - Running CA growth simulation...")
 
     expander = TownExpander(town_gpkg)
     seed_state = SeedState.from_master(seed or expander.spec.seed or 42)
@@ -1573,9 +1855,9 @@ def simulate_ca(
 
     if not result.success:
         console.print(f"[red]Simulation failed:[/red] {'; '.join(result.warnings)}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
-    console.print(f"[green]CA simulation complete![/green]")
+    console.print("[green]CA simulation complete![/green]")
     console.print(f"  Steps: {result.steps_completed}")
     console.print(f"  Developed area: {result.developed_area_ha:.1f} ha")
     console.print(f"  Growth history: {len(result.growth_history)} steps")
@@ -1591,6 +1873,7 @@ def simulate_ca(
         layers.update(expander.layers)
 
         from .export.geopackage import export_geopackage
+
         export_geopackage(
             layers=layers,
             spec=expander.spec,
@@ -1613,7 +1896,7 @@ def simulate_scenario(
     seed: int | None = typer.Option(None, "--seed", help="Master RNG seed"),
 ):
     """Run a scenario branch (what-if analysis)."""
-    from .expansion import ExpansionMode, ExpansionProfile
+    from .expansion import ExpansionMode
 
     console.print(f"[bold blue]SynthGIS[/bold blue] - Running scenario: {name}...")
 
@@ -1622,7 +1905,7 @@ def simulate_scenario(
         exp_profile = ExpansionProfile(profile)
     except ValueError as e:
         console.print(f"[red]Error:[/red] {e}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     config = ScenarioConfig(
         name=name,
@@ -1639,7 +1922,7 @@ def simulate_scenario(
 
     if not result.success:
         console.print(f"[red]Scenario failed:[/red] {'; '.join(result.warnings)}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     console.print(f"[green]Scenario '{name}' complete![/green]")
     console.print(f"  Version: {result.version}")
@@ -1656,6 +1939,7 @@ def list_scenarios(
 ):
     """List all scenarios for a town."""
     from .scenarios import ScenarioManager
+
     manager = ScenarioManager(town_gpkg)
     names = manager.list_scenarios()
     if not names:
@@ -1679,6 +1963,7 @@ def compare_scenarios(
 ):
     """Compare scenario results."""
     from .scenarios import ScenarioManager
+
     manager = ScenarioManager(town_gpkg)
 
     name_list = [n.strip() for n in names.split(",") if n.strip()] if names else None
@@ -1723,14 +2008,14 @@ def time_travel_at(
     output: Path | None = typer.Option(None, "--output", "-o", help="Output GeoPackage"),
 ):
     """Load town at a specific version or tag."""
-    console.print(f"[bold blue]SynthGIS[/bold blue] - Time travel query...")
+    console.print("[bold blue]SynthGIS[/bold blue] - Time travel query...")
 
     traveler = TimeTraveler(town_gpkg)
     result = traveler.town_at_version(version=version, tag=tag)
 
     if not result.success:
         console.print(f"[red]Time travel failed:[/red] {'; '.join(result.warnings)}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     snap = result.snapshot
     console.print(f"[green]Town at version {result.version}[/green]")
@@ -1806,11 +2091,11 @@ def time_travel_compare(
 
     if not comparison["success"]:
         console.print(f"[red]Comparison failed:[/red] {'; '.join(comparison.get('warnings', []))}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     console.print(f"[bold]Comparison: {version_a} vs {version_b}[/bold]")
     console.print(f"  Area change: {comparison['area_change_ha']:+.1f} ha")
-    console.print(f"  Feature changes:")
+    console.print("  Feature changes:")
     for layer, change in comparison["feature_changes"].items():
         sign = "+" if change > 0 else ""
         console.print(f"    {layer}: {sign}{change}")
@@ -1834,11 +2119,9 @@ def tiles3d_export(
     layers: str = typer.Option("BuildingFootprint", "--layers", help="Comma-separated layer names"),
 ):
     """Export town to 3D Tiles format for Cesium."""
-    console.print(f"[bold blue]SynthGIS[/bold blue] - Exporting to 3D Tiles...")
+    console.print("[bold blue]SynthGIS[/bold blue] - Exporting to 3D Tiles...")
 
-    import pyogrio
-
-    layer_list = [l.strip() for l in layers.split(",") if l.strip()]
+    layer_list = [part.strip() for part in layers.split(",") if part.strip()]
     gdf_layers = {}
     for layer_name in layer_list:
         try:
@@ -1850,7 +2133,7 @@ def tiles3d_export(
 
     if not gdf_layers:
         console.print("[red]Error:[/red] No valid layers to export")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     # Load spec for CRS
     expander = TownExpander(town_gpkg)
@@ -1865,9 +2148,9 @@ def tiles3d_export(
 
     if not result.success:
         console.print(f"[red]Export failed:[/red] {'; '.join(result.warnings)}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
-    console.print(f"[green]3D Tiles export complete![/green]")
+    console.print("[green]3D Tiles export complete![/green]")
     console.print(f"  Tiles: {result.num_tiles}")
     console.print(f"  Features: {result.num_features}")
     console.print(f"  Output: {result.output_dir}")
@@ -1908,20 +2191,20 @@ def h3_partition(
     layer: str = typer.Option("RoadCenterLine", "--layer", "-l", help="Layer to use for extent"),
 ):
     """Partition a town extent into H3 cells."""
-    console.print(f"[bold blue]SynthGIS[/bold blue] - Partitioning town into H3 cells (res={resolution})...")
-
-    import pyogrio
+    console.print(
+        f"[bold blue]SynthGIS[/bold blue] - Partitioning town into H3 cells (res={resolution})..."
+    )
 
     # Load extent from a layer
     try:
         gdf = gpd.read_file(town_gpkg, layer=layer)
     except Exception as e:
         console.print(f"[red]Error:[/red] Could not load layer '{layer}': {e}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     if len(gdf) == 0:
         console.print("[red]Error:[/red] Layer is empty")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     extent = gdf.total_bounds
     crs = str(gdf.crs) if gdf.crs else "EPSG:4326"
@@ -1931,28 +2214,59 @@ def h3_partition(
 
     # Export
     from .export.geopackage import export_geopackage
-    from .config import TownSpec
     from .seeding import SeedState
 
-    spec = TownSpec.model_validate({
-        "extent": {
-            "minx": extent[0], "miny": extent[1],
-            "maxx": extent[2], "maxy": extent[3],
-        },
-        "street_hierarchy": {
-            "arterial": {"road_class": "SH", "speed_mph": 55},
-            "collector": {"road_class": "CO", "speed_mph": 35},
-            "local": {"road_class": "LO", "speed_mph": 25},
-            "cul_de_sac": {"road_class": "LO", "speed_mph": 15},
-        },
-        "zoning": {
-            "residential": {"proportion": 0.65, "min_parcel_sqm": 400, "max_parcel_sqm": 2000, "setback_m": 6, "building_coverage": 0.35, "floors": [1, 2]},
-            "commercial": {"proportion": 0.20, "min_parcel_sqm": 800, "max_parcel_sqm": 5000, "setback_m": 10, "building_coverage": 0.5, "floors": [1, 2, 3]},
-            "industrial": {"proportion": 0.10, "min_parcel_sqm": 2000, "max_parcel_sqm": 20000, "setback_m": 15, "building_coverage": 0.4, "floors": [1]},
-            "civic": {"proportion": 0.05, "min_parcel_sqm": 1000, "max_parcel_sqm": 10000, "setback_m": 10, "building_coverage": 0.4, "floors": [1, 2]},
-        },
-        "crs": {"projected": crs, "geographic": "EPSG:4326"},
-    })
+    spec = TownSpec.model_validate(
+        {
+            "extent": {
+                "minx": extent[0],
+                "miny": extent[1],
+                "maxx": extent[2],
+                "maxy": extent[3],
+            },
+            "street_hierarchy": {
+                "arterial": {"road_class": "SH", "speed_mph": 55},
+                "collector": {"road_class": "CO", "speed_mph": 35},
+                "local": {"road_class": "LO", "speed_mph": 25},
+                "cul_de_sac": {"road_class": "LO", "speed_mph": 15},
+            },
+            "zoning": {
+                "residential": {
+                    "proportion": 0.65,
+                    "min_parcel_sqm": 400,
+                    "max_parcel_sqm": 2000,
+                    "setback_m": 6,
+                    "building_coverage": 0.35,
+                    "floors": [1, 2],
+                },
+                "commercial": {
+                    "proportion": 0.20,
+                    "min_parcel_sqm": 800,
+                    "max_parcel_sqm": 5000,
+                    "setback_m": 10,
+                    "building_coverage": 0.5,
+                    "floors": [1, 2, 3],
+                },
+                "industrial": {
+                    "proportion": 0.10,
+                    "min_parcel_sqm": 2000,
+                    "max_parcel_sqm": 20000,
+                    "setback_m": 15,
+                    "building_coverage": 0.4,
+                    "floors": [1],
+                },
+                "civic": {
+                    "proportion": 0.05,
+                    "min_parcel_sqm": 1000,
+                    "max_parcel_sqm": 10000,
+                    "setback_m": 10,
+                    "building_coverage": 0.4,
+                    "floors": [1, 2],
+                },
+            },
+            "crs": {"projected": crs, "geographic": "EPSG:4326"},
+        }
+    )
 
     export_geopackage(
         layers={"H3Cells": cells},
@@ -1961,7 +2275,7 @@ def h3_partition(
         output_path=output,
     )
 
-    console.print(f"[green]H3 partition complete![/green]")
+    console.print("[green]H3 partition complete![/green]")
     console.print(f"  Cells: {len(cells)}")
     console.print(f"  Resolution: {resolution}")
     console.print(f"  Output: {output}")
@@ -1972,48 +2286,86 @@ def h3_zones(
     town_gpkg: Path = typer.Argument(..., help="Input town GeoPackage"),
     resolution: int = typer.Option(9, "--resolution", "-r", help="H3 resolution level"),
     output: Path = typer.Option(..., "--output", "-o", help="Output GeoPackage"),
-    zone_layer: str = typer.Option("FireZonePolygon", "--layer", "-l", help="Zone layer to convert"),
+    zone_layer: str = typer.Option(
+        "FireZonePolygon", "--layer", "-l", help="Zone layer to convert"
+    ),
 ):
     """Convert response zone polygons to H3 cells."""
-    console.print(f"[bold blue]SynthGIS[/bold blue] - Converting zones to H3 cells (res={resolution})...")
+    console.print(
+        f"[bold blue]SynthGIS[/bold blue] - Converting zones to H3 cells (res={resolution})..."
+    )
 
     try:
         zones = gpd.read_file(town_gpkg, layer=zone_layer)
     except Exception as e:
         console.print(f"[red]Error:[/red] Could not load layer '{zone_layer}': {e}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     if len(zones) == 0:
         console.print("[red]Error:[/red] Zone layer is empty")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     indexer = H3Indexer(resolution=resolution)
     cells = indexer.zones_to_h3(zones)
 
     # Export
     from .export.geopackage import export_geopackage
-    from .config import TownSpec
     from .seeding import SeedState
 
-    spec = TownSpec.model_validate({
-        "extent": {
-            "minx": zones.total_bounds[0], "miny": zones.total_bounds[1],
-            "maxx": zones.total_bounds[2], "maxy": zones.total_bounds[3],
-        },
-        "street_hierarchy": {
-            "arterial": {"road_class": "SH", "speed_mph": 55},
-            "collector": {"road_class": "CO", "speed_mph": 35},
-            "local": {"road_class": "LO", "speed_mph": 25},
-            "cul_de_sac": {"road_class": "LO", "speed_mph": 15},
-        },
-        "zoning": {
-            "residential": {"proportion": 0.65, "min_parcel_sqm": 400, "max_parcel_sqm": 2000, "setback_m": 6, "building_coverage": 0.35, "floors": [1, 2]},
-            "commercial": {"proportion": 0.20, "min_parcel_sqm": 800, "max_parcel_sqm": 5000, "setback_m": 10, "building_coverage": 0.5, "floors": [1, 2, 3]},
-            "industrial": {"proportion": 0.10, "min_parcel_sqm": 2000, "max_parcel_sqm": 20000, "setback_m": 15, "building_coverage": 0.4, "floors": [1]},
-            "civic": {"proportion": 0.05, "min_parcel_sqm": 1000, "max_parcel_sqm": 10000, "setback_m": 10, "building_coverage": 0.4, "floors": [1, 2]},
-        },
-        "crs": {"projected": str(zones.crs) if zones.crs else "EPSG:4326", "geographic": "EPSG:4326"},
-    })
+    spec = TownSpec.model_validate(
+        {
+            "extent": {
+                "minx": zones.total_bounds[0],
+                "miny": zones.total_bounds[1],
+                "maxx": zones.total_bounds[2],
+                "maxy": zones.total_bounds[3],
+            },
+            "street_hierarchy": {
+                "arterial": {"road_class": "SH", "speed_mph": 55},
+                "collector": {"road_class": "CO", "speed_mph": 35},
+                "local": {"road_class": "LO", "speed_mph": 25},
+                "cul_de_sac": {"road_class": "LO", "speed_mph": 15},
+            },
+            "zoning": {
+                "residential": {
+                    "proportion": 0.65,
+                    "min_parcel_sqm": 400,
+                    "max_parcel_sqm": 2000,
+                    "setback_m": 6,
+                    "building_coverage": 0.35,
+                    "floors": [1, 2],
+                },
+                "commercial": {
+                    "proportion": 0.20,
+                    "min_parcel_sqm": 800,
+                    "max_parcel_sqm": 5000,
+                    "setback_m": 10,
+                    "building_coverage": 0.5,
+                    "floors": [1, 2, 3],
+                },
+                "industrial": {
+                    "proportion": 0.10,
+                    "min_parcel_sqm": 2000,
+                    "max_parcel_sqm": 20000,
+                    "setback_m": 15,
+                    "building_coverage": 0.4,
+                    "floors": [1],
+                },
+                "civic": {
+                    "proportion": 0.05,
+                    "min_parcel_sqm": 1000,
+                    "max_parcel_sqm": 10000,
+                    "setback_m": 10,
+                    "building_coverage": 0.4,
+                    "floors": [1, 2],
+                },
+            },
+            "crs": {
+                "projected": str(zones.crs) if zones.crs else "EPSG:4326",
+                "geographic": "EPSG:4326",
+            },
+        }
+    )
 
     export_geopackage(
         layers={zone_layer.replace("Polygon", "H3Polygon"): cells},
@@ -2022,7 +2374,7 @@ def h3_zones(
         output_path=output,
     )
 
-    console.print(f"[green]H3 zones complete![/green]")
+    console.print("[green]H3 zones complete![/green]")
     console.print(f"  Cells: {len(cells)}")
     console.print(f"  Zones: {zones['zone_id'].nunique() if 'zone_id' in zones.columns else 'N/A'}")
     console.print(f"  Resolution: {resolution}")
@@ -2037,9 +2389,10 @@ def h3_dispatch(
     output: Path = typer.Option(..., "--output", "-o", help="Output GeoPackage"),
 ):
     """Generate SynthCCD dispatch cells combining stations and zones."""
-    console.print(f"[bold blue]SynthGIS[/bold blue] - Generating SynthCCD dispatch cells (service={service}, res={resolution})...")
-
-    import pyogrio
+    console.print(
+        f"[bold blue]SynthGIS[/bold blue] - Generating SynthCCD dispatch cells "
+        f"(service={service}, res={resolution})..."
+    )
 
     # Load stations
     station_layer = f"{service.capitalize()}StationPoint"
@@ -2055,39 +2408,73 @@ def h3_dispatch(
         zones = gpd.read_file(town_gpkg, layer=zone_layer)
     except Exception as e:
         console.print(f"[red]Error:[/red] Could not load '{zone_layer}': {e}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     if len(zones) == 0:
         console.print("[red]Error:[/red] Zone layer is empty")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     indexer = H3Indexer(resolution=resolution)
     cells = indexer.synthccd_dispatch_cells(stations, zones, service=service)
 
     # Export
     from .export.geopackage import export_geopackage
-    from .config import TownSpec
     from .seeding import SeedState
 
-    spec = TownSpec.model_validate({
-        "extent": {
-            "minx": zones.total_bounds[0], "miny": zones.total_bounds[1],
-            "maxx": zones.total_bounds[2], "maxy": zones.total_bounds[3],
-        },
-        "street_hierarchy": {
-            "arterial": {"road_class": "SH", "speed_mph": 55},
-            "collector": {"road_class": "CO", "speed_mph": 35},
-            "local": {"road_class": "LO", "speed_mph": 25},
-            "cul_de_sac": {"road_class": "LO", "speed_mph": 15},
-        },
-        "zoning": {
-            "residential": {"proportion": 0.65, "min_parcel_sqm": 400, "max_parcel_sqm": 2000, "setback_m": 6, "building_coverage": 0.35, "floors": [1, 2]},
-            "commercial": {"proportion": 0.20, "min_parcel_sqm": 800, "max_parcel_sqm": 5000, "setback_m": 10, "building_coverage": 0.5, "floors": [1, 2, 3]},
-            "industrial": {"proportion": 0.10, "min_parcel_sqm": 2000, "max_parcel_sqm": 20000, "setback_m": 15, "building_coverage": 0.4, "floors": [1]},
-            "civic": {"proportion": 0.05, "min_parcel_sqm": 1000, "max_parcel_sqm": 10000, "setback_m": 10, "building_coverage": 0.4, "floors": [1, 2]},
-        },
-        "crs": {"projected": str(zones.crs) if zones.crs else "EPSG:4326", "geographic": "EPSG:4326"},
-    })
+    spec = TownSpec.model_validate(
+        {
+            "extent": {
+                "minx": zones.total_bounds[0],
+                "miny": zones.total_bounds[1],
+                "maxx": zones.total_bounds[2],
+                "maxy": zones.total_bounds[3],
+            },
+            "street_hierarchy": {
+                "arterial": {"road_class": "SH", "speed_mph": 55},
+                "collector": {"road_class": "CO", "speed_mph": 35},
+                "local": {"road_class": "LO", "speed_mph": 25},
+                "cul_de_sac": {"road_class": "LO", "speed_mph": 15},
+            },
+            "zoning": {
+                "residential": {
+                    "proportion": 0.65,
+                    "min_parcel_sqm": 400,
+                    "max_parcel_sqm": 2000,
+                    "setback_m": 6,
+                    "building_coverage": 0.35,
+                    "floors": [1, 2],
+                },
+                "commercial": {
+                    "proportion": 0.20,
+                    "min_parcel_sqm": 800,
+                    "max_parcel_sqm": 5000,
+                    "setback_m": 10,
+                    "building_coverage": 0.5,
+                    "floors": [1, 2, 3],
+                },
+                "industrial": {
+                    "proportion": 0.10,
+                    "min_parcel_sqm": 2000,
+                    "max_parcel_sqm": 20000,
+                    "setback_m": 15,
+                    "building_coverage": 0.4,
+                    "floors": [1],
+                },
+                "civic": {
+                    "proportion": 0.05,
+                    "min_parcel_sqm": 1000,
+                    "max_parcel_sqm": 10000,
+                    "setback_m": 10,
+                    "building_coverage": 0.4,
+                    "floors": [1, 2],
+                },
+            },
+            "crs": {
+                "projected": str(zones.crs) if zones.crs else "EPSG:4326",
+                "geographic": "EPSG:4326",
+            },
+        }
+    )
 
     export_geopackage(
         layers={f"{service}DispatchH3": cells},
@@ -2096,7 +2483,7 @@ def h3_dispatch(
         output_path=output,
     )
 
-    console.print(f"[green]SynthCCD dispatch cells complete![/green]")
+    console.print("[green]SynthCCD dispatch cells complete![/green]")
     console.print(f"  Cells: {len(cells)}")
     console.print(f"  Service: {service}")
     console.print(f"  Resolution: {resolution}")
@@ -2150,7 +2537,7 @@ def calibrate_metrics(
     """Compute morphology metrics for a town."""
     from .calibration import MorphologyMetrics
 
-    console.print(f"[bold blue]SynthGIS[/bold blue] - Computing morphology metrics...")
+    console.print("[bold blue]SynthGIS[/bold blue] - Computing morphology metrics...")
 
     import pyogrio
 
@@ -2167,7 +2554,7 @@ def calibrate_metrics(
 
     if not layers:
         console.print("[red]Error:[/red] No valid layers found")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     metrics_calc = MorphologyMetrics(layers)
     all_metrics = metrics_calc.compute_all()
@@ -2186,12 +2573,17 @@ def calibrate_metrics(
 def calibrate_train(
     samples_csv: Path = typer.Argument(..., help="CSV with parameter samples and metrics"),
     output: Path = typer.Option(..., "--output", "-o", help="Output model path (pickle)"),
-    metric_columns: str = typer.Option("m_street_avg_length_m,m_parcel_avg_area_m2,m_building_avg_area_m2", "--metrics", "-m", help="Comma-separated metric column names"),
+    metric_columns: str = typer.Option(
+        "m_street_avg_length_m,m_parcel_avg_area_m2,m_building_avg_area_m2",
+        "--metrics",
+        "-m",
+        help="Comma-separated metric column names",
+    ),
 ):
     """Train surrogate calibration model from sample data."""
     from .calibration import CalibrationTrainer
 
-    console.print(f"[bold blue]SynthGIS[/bold blue] - Training calibration model...")
+    console.print("[bold blue]SynthGIS[/bold blue] - Training calibration model...")
 
     df = pd.read_csv(samples_csv)
 
@@ -2203,28 +2595,29 @@ def calibrate_train(
 
     if not parameter_names:
         console.print("[red]Error:[/red] No parameter columns found")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     # Check metrics exist
     available_metrics = [m for m in metric_base_names if f"m_{m}" in df.columns]
     if not available_metrics:
         console.print("[red]Error:[/red] No metric columns found")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     trainer = CalibrationTrainer(parameter_names, available_metrics, seed=42)
     result = trainer.train(df)
 
     if not result.success:
         console.print(f"[red]Training failed:[/red] {'; '.join(result.warnings)}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     # Save model
     import pickle
+
     output.parent.mkdir(parents=True, exist_ok=True)
     with open(output, "wb") as f:
         pickle.dump(trainer, f)
 
-    console.print(f"[green]Model trained![/green]")
+    console.print("[green]Model trained![/green]")
     console.print(f"  Samples: {result.n_samples}")
     console.print(f"  Output: {output}")
     for k, v in result.model_metrics.items():
@@ -2243,10 +2636,11 @@ def calibrate_inverse(
 
     from .calibration import InverseModel
 
-    console.print(f"[bold blue]SynthGIS[/bold blue] - Running inverse calibration...")
+    console.print("[bold blue]SynthGIS[/bold blue] - Running inverse calibration...")
 
     # Load model
     import pickle
+
     with open(model_pickle, "rb") as f:
         trainer = pickle.load(f)
 
@@ -2261,8 +2655,8 @@ def calibrate_inverse(
 
     quality = inverse.calibration_quality()
 
-    console.print(f"[green]Inverse calibration complete![/green]")
-    console.print(f"  Best parameters:")
+    console.print("[green]Inverse calibration complete![/green]")
+    console.print("  Best parameters:")
     for k, v in best_params.items():
         console.print(f"    {k}: {v:.4f}")
     console.print(f"  Max relative error: {quality.get('max_relative_error', 0):.4f}")
@@ -2292,9 +2686,10 @@ def calibrate_sensitivity(
 
     from .calibration import InverseModel
 
-    console.print(f"[bold blue]SynthGIS[/bold blue] - Computing parameter sensitivity...")
+    console.print("[bold blue]SynthGIS[/bold blue] - Computing parameter sensitivity...")
 
     import pickle
+
     with open(model_pickle, "rb") as f:
         trainer = pickle.load(f)
 
@@ -2306,7 +2701,7 @@ def calibrate_sensitivity(
     if output:
         output.parent.mkdir(parents=True, exist_ok=True)
         sens_df.to_csv(output, index=False)
-        console.print(f"[green]Sensitivity analysis complete![/green]")
+        console.print("[green]Sensitivity analysis complete![/green]")
         console.print(f"  Output: {output}")
         console.print(f"  Metric: {metric_name}")
         console.print(f"  Parameters analyzed: {sens_df['parameter'].nunique()}")
@@ -2330,15 +2725,22 @@ app.add_typer(map_app, name="export-map")
 def export_map_town(
     gpkg_path: Path = typer.Argument(..., help="Input town GeoPackage"),
     output: Path = typer.Option(..., "--output", "-o", help="Output PNG path"),
-    projection: str | None = typer.Option(None, "--projection", "-p", help="Cartopy projection (e.g. EPSG:3857, PlateCarree, Mercator)"),
-    layers: str = typer.Option("", "--layers", "-l", help="Comma-separated layer names (all if empty)"),
+    projection: str | None = typer.Option(
+        None,
+        "--projection",
+        "-p",
+        help="Cartopy projection (e.g. EPSG:3857, PlateCarree, Mercator)",
+    ),
+    layers: str = typer.Option(
+        "", "--layers", "-l", help="Comma-separated layer names (all if empty)"
+    ),
     figsize: str = typer.Option("12,10", "--figsize", help="Figure size as width,height in inches"),
     dpi: int = typer.Option(300, "--dpi", help="Output resolution"),
 ):
     """Export a town to a publication-quality cartographic map."""
     import cartopy.crs as ccrs
 
-    console.print(f"[bold blue]SynthGIS[/bold blue] - Exporting cartographic map...")
+    console.print("[bold blue]SynthGIS[/bold blue] - Exporting cartographic map...")
 
     # Parse projection
     crs = None
@@ -2354,12 +2756,16 @@ def export_map_town(
             elif projection == "Orthographic":
                 crs = ccrs.Orthographic()
             else:
-                console.print(f"[yellow]Warning:[/yellow] Unknown projection '{projection}', using default")
+                console.print(
+                    f"[yellow]Warning:[/yellow] Unknown projection '{projection}', using default"
+                )
         except Exception as e:
-            console.print(f"[yellow]Warning:[/yellow] Could not parse projection '{projection}': {e}")
+            console.print(
+                f"[yellow]Warning:[/yellow] Could not parse projection '{projection}': {e}"
+            )
 
     # Parse layers
-    layer_list = [l.strip() for l in layers.split(",") if l.strip()] if layers else None
+    layer_list = [part.strip() for part in layers.split(",") if part.strip()] if layers else None
 
     # Parse figsize
     try:
@@ -2388,7 +2794,7 @@ def export_map_multi(
     dpi: int = typer.Option(300, "--dpi", help="Output resolution"),
 ):
     """Export a multi-panel cartographic map with separate panels per layer."""
-    console.print(f"[bold blue]SynthGIS[/bold blue] - Exporting multi-panel map...")
+    console.print("[bold blue]SynthGIS[/bold blue] - Exporting multi-panel map...")
 
     try:
         w, h = figsize.split(",")
@@ -2419,10 +2825,12 @@ def geocode_nominatim(
     addresses_file: Path = typer.Argument(..., help="Text file with one address per line"),
     output: Path = typer.Option(..., "--output", "-o", help="Output GeoPackage path"),
     user_agent: str = typer.Option("synthgis", "--user-agent", help="User agent for Nominatim"),
-    min_delay: float = typer.Option(1.0, "--min-delay", help="Minimum delay between requests (seconds)"),
+    min_delay: float = typer.Option(
+        1.0, "--min-delay", help="Minimum delay between requests (seconds)"
+    ),
 ):
     """Validate addresses against Nominatim geocoding service."""
-    console.print(f"[bold blue]SynthGIS[/bold blue] - Validating addresses against Nominatim...")
+    console.print("[bold blue]SynthGIS[/bold blue] - Validating addresses against Nominatim...")
 
     # Read addresses
     try:
@@ -2430,11 +2838,11 @@ def geocode_nominatim(
             addresses = [line.strip() for line in f if line.strip()]
     except Exception as e:
         console.print(f"[red]Error:[/red] Could not read addresses file: {e}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     if not addresses:
         console.print("[red]Error:[/red] No addresses found in file")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     console.print(f"  Addresses to validate: {len(addresses)}")
 
@@ -2446,7 +2854,7 @@ def geocode_nominatim(
 
     result = geocoder.geocode_batch(addresses)
 
-    console.print(f"[green]Validation complete![/green]")
+    console.print("[green]Validation complete![/green]")
     console.print(f"  Total: {result.total_addresses}")
     console.print(f"  Matched: {result.matched}")
     console.print(f"  Unmatched: {result.unmatched}")
@@ -2465,10 +2873,12 @@ def geocode_photon(
     addresses_file: Path = typer.Argument(..., help="Text file with one address per line"),
     output: Path = typer.Option(..., "--output", "-o", help="Output GeoPackage path"),
     user_agent: str = typer.Option("synthgis", "--user-agent", help="User agent for Photon"),
-    min_delay: float = typer.Option(1.0, "--min-delay", help="Minimum delay between requests (seconds)"),
+    min_delay: float = typer.Option(
+        1.0, "--min-delay", help="Minimum delay between requests (seconds)"
+    ),
 ):
     """Validate addresses against Photon geocoding service."""
-    console.print(f"[bold blue]SynthGIS[/bold blue] - Validating addresses against Photon...")
+    console.print("[bold blue]SynthGIS[/bold blue] - Validating addresses against Photon...")
 
     # Read addresses
     try:
@@ -2476,11 +2886,11 @@ def geocode_photon(
             addresses = [line.strip() for line in f if line.strip()]
     except Exception as e:
         console.print(f"[red]Error:[/red] Could not read addresses file: {e}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     if not addresses:
         console.print("[red]Error:[/red] No addresses found in file")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     console.print(f"  Addresses to validate: {len(addresses)}")
 
@@ -2492,7 +2902,7 @@ def geocode_photon(
 
     result = geocoder.geocode_batch(addresses)
 
-    console.print(f"[green]Validation complete![/green]")
+    console.print("[green]Validation complete![/green]")
     console.print(f"  Total: {result.total_addresses}")
     console.print(f"  Matched: {result.matched}")
     console.print(f"  Unmatched: {result.unmatched}")

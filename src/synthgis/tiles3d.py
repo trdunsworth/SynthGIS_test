@@ -19,37 +19,35 @@ Supports:
 from __future__ import annotations
 
 import json
-import math
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 import geopandas as gpd
-import numpy as np
 import pandas as pd
-from shapely.geometry import Polygon, box
 from shapely import make_valid
+from shapely.geometry import box
 
 from .config import TownSpec
-from .seeding import SeedState
 
 
 @dataclass(slots=True)
 class Tile3DConfig:
     """Configuration for 3D Tiles export."""
-    tile_size_m: float = 500.0          # Tile size in meters
-    max_zoom: int = 5                   # Maximum tile tree depth
-    height_attribute: str = "floors"    # Building attribute for height
-    height_per_floor_m: float = 3.0     # Meters per floor
-    base_height_m: float = 0.0          # Base height for all buildings
-    include_properties: bool = True     # Include feature properties in tiles
-    quantize_vertices: bool = True      # Quantize vertex positions
+
+    tile_size_m: float = 500.0  # Tile size in meters
+    max_zoom: int = 5  # Maximum tile tree depth
+    height_attribute: str = "floors"  # Building attribute for height
+    height_per_floor_m: float = 3.0  # Meters per floor
+    base_height_m: float = 0.0  # Base height for all buildings
+    include_properties: bool = True  # Include feature properties in tiles
+    quantize_vertices: bool = True  # Quantize vertex positions
 
 
 @dataclass(slots=True)
 class Tile3DResult:
     """Result of a 3D Tiles export."""
+
     success: bool
     output_dir: Path
     tileset_json: dict
@@ -70,7 +68,7 @@ class Tiles3DExporter:
     def __init__(
         self,
         spec: TownSpec,
-        config: Optional[Tile3DConfig] = None,
+        config: Tile3DConfig | None = None,
     ):
         """
         Initialize 3D Tiles exporter.
@@ -169,9 +167,11 @@ class Tiles3DExporter:
             all_miny = min(b[1] for b in raw_bounds_list)
             all_maxx = max(b[2] for b in raw_bounds_list)
             all_maxy = max(b[3] for b in raw_bounds_list)
-            tileset["root"]["boundingBox"] = self._compute_bounding_box((all_minx, all_miny, all_maxx, all_maxy))
+            tileset["root"]["boundingBox"] = self._compute_bounding_box(
+                (all_minx, all_miny, all_maxx, all_maxy)
+            )
 
-            for tile_id, tile_info in all_tiles.items():
+            for _tile_id, tile_info in all_tiles.items():
                 # Remove internal _raw_bounds before serialization
                 clean_info = {k: v for k, v in tile_info.items() if not k.startswith("_")}
                 root_children.append(clean_info)
@@ -238,12 +238,14 @@ class Tiles3DExporter:
         while x < maxx:
             y = miny
             while y < maxy:
-                tiles.append((
-                    x,
-                    y,
-                    min(x + tile_size, maxx),
-                    min(y + tile_size, maxy),
-                ))
+                tiles.append(
+                    (
+                        x,
+                        y,
+                        min(x + tile_size, maxx),
+                        min(y + tile_size, maxy),
+                    )
+                )
                 y += tile_size
             x += tile_size
 
@@ -252,8 +254,8 @@ class Tiles3DExporter:
     def _create_tile_content(
         self,
         features: gpd.GeoDataFrame,
-        layer_name: str,
-        geom_type: Optional[str],
+        _layer_name: str,
+        _geom_type: str | None,
     ) -> bytes:
         """
         Create binary glTF (b3dm) tile content.

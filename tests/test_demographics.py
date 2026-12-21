@@ -7,7 +7,7 @@ from pathlib import Path
 
 import geopandas as gpd
 import pytest
-from shapely.geometry import Point, Polygon
+from shapely.geometry import Polygon
 from typer.testing import CliRunner
 
 from synthgis.cli import app
@@ -34,12 +34,34 @@ def test_nominal_units_table():
 
 
 def test_estimate_population_units_and_envelope():
-    b = _buildings([
-        {"zone_type": "residential", "building_type": "house", "floors": 1, "building_area": 100.0},
-        {"zone_type": "residential", "building_type": "duplex", "floors": 1, "building_area": 100.0},
-        {"zone_type": "residential", "building_type": "apartment", "floors": 2, "building_area": 200.0},
-        {"zone_type": "commercial", "building_type": "retail", "floors": 1, "building_area": 1000.0},
-    ])
+    b = _buildings(
+        [
+            {
+                "zone_type": "residential",
+                "building_type": "house",
+                "floors": 1,
+                "building_area": 100.0,
+            },
+            {
+                "zone_type": "residential",
+                "building_type": "duplex",
+                "floors": 1,
+                "building_area": 100.0,
+            },
+            {
+                "zone_type": "residential",
+                "building_type": "apartment",
+                "floors": 2,
+                "building_area": 200.0,
+            },
+            {
+                "zone_type": "commercial",
+                "building_type": "retail",
+                "floors": 1,
+                "building_area": 1000.0,
+            },
+        ]
+    )
     est = estimate_population(b, household_size=2.5, vacancy_rate=0.1, sqm_per_person=40.0)
     # units: 1 + 2 + 8 = 11; occupied 9.9; pop = 24.75
     assert est.residential_buildings == 3
@@ -56,8 +78,16 @@ def test_estimate_population_units_and_envelope():
 
 
 def test_estimate_population_validates_assumptions():
-    b = _buildings([{"zone_type": "residential", "building_type": "house",
-                     "floors": 1, "building_area": 100.0}])
+    b = _buildings(
+        [
+            {
+                "zone_type": "residential",
+                "building_type": "house",
+                "floors": 1,
+                "building_area": 100.0,
+            }
+        ]
+    )
     with pytest.raises(ValueError):
         estimate_population(b, vacancy_rate=1.5)
     with pytest.raises(ValueError):
@@ -67,14 +97,27 @@ def test_estimate_population_validates_assumptions():
 
 
 def test_population_cli_json(tmp_path: Path):
-    b = _buildings([
-        {"zone_type": "residential", "building_type": "house", "floors": 1, "building_area": 100.0},
-        {"zone_type": "residential", "building_type": "apartment", "floors": 1, "building_area": 100.0},
-    ])
+    b = _buildings(
+        [
+            {
+                "zone_type": "residential",
+                "building_type": "house",
+                "floors": 1,
+                "building_area": 100.0,
+            },
+            {
+                "zone_type": "residential",
+                "building_type": "apartment",
+                "floors": 1,
+                "building_area": 100.0,
+            },
+        ]
+    )
     gpkg = tmp_path / "town.gpkg"
     b.to_file(gpkg, layer="BuildingFootprint", driver="GPKG")
-    result = runner.invoke(app, ["population", str(gpkg), "--json",
-                                  "--household-size", "2.0", "--vacancy-rate", "0"])
+    result = runner.invoke(
+        app, ["population", str(gpkg), "--json", "--household-size", "2.0", "--vacancy-rate", "0"]
+    )
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)
     assert data["residential_units"] == 5.0  # 1 + 4

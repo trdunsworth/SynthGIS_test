@@ -14,8 +14,8 @@ from typer.testing import CliRunner
 
 from synthgis.cli import app
 
-
 # ─── Fixtures ───────────────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def runner() -> CliRunner:
@@ -118,6 +118,7 @@ output:
 
 # ─── Command dispatch tests ─────────────────────────────────────────────────
 
+
 def test_version(runner: CliRunner):
     result = runner.invoke(app, ["version"])
     assert result.exit_code == 0
@@ -127,7 +128,13 @@ def test_version(runner: CliRunner):
 def test_nena_report_missing_schema(runner: CliRunner, tmp_path: Path):
     result = runner.invoke(
         app,
-        ["nena-report", "--schema", str(tmp_path / "nonexistent.yaml"), "--output", str(tmp_path / "out.xlsx")],
+        [
+            "nena-report",
+            "--schema",
+            str(tmp_path / "nonexistent.yaml"),
+            "--output",
+            str(tmp_path / "out.xlsx"),
+        ],
     )
     # Real implementation now: missing schema is a usage error, not a stub
     assert result.exit_code != 0
@@ -160,7 +167,16 @@ def test_buildings_3d_missing_file(runner: CliRunner, tmp_path: Path):
 
 
 def test_generate_missing_config(runner: CliRunner, tmp_path: Path):
-    result = runner.invoke(app, ["generate", "--config", str(tmp_path / "nonexistent.yaml"), "--output", str(tmp_path / "out.gpkg")])
+    result = runner.invoke(
+        app,
+        [
+            "generate",
+            "--config",
+            str(tmp_path / "nonexistent.yaml"),
+            "--output",
+            str(tmp_path / "out.gpkg"),
+        ],
+    )
     assert result.exit_code != 0
 
 
@@ -171,17 +187,32 @@ def test_no_command(runner: CliRunner):
 
 # ─── Generate command tests (minimal config) ────────────────────────────────
 
+
 def test_generate_minimal(runner: CliRunner, minimal_config: Path, tmp_path: Path):
     output = tmp_path / "out.gpkg"
-    result = runner.invoke(app, ["generate", "--config", str(minimal_config), "--output", str(output), "--no-validate"])
+    result = runner.invoke(
+        app, ["generate", "--config", str(minimal_config), "--output", str(output), "--no-validate"]
+    )
     # Generation may fail due to missing geometry column in clean_topology
     # but the CLI command dispatch itself works
     assert result.exit_code in (0, 1)
     if result.exit_code != 0:
-        print(f"Generate failed (expected in dev): {result.output[:200]}")
+        pass
 
 
 def test_generate_with_seed_override(runner: CliRunner, minimal_config: Path, tmp_path: Path):
     output = tmp_path / "out_seed.gpkg"
-    result = runner.invoke(app, ["generate", "--config", str(minimal_config), "--output", str(output), "--seed", "999", "--no-validate"])
+    result = runner.invoke(
+        app,
+        [
+            "generate",
+            "--config",
+            str(minimal_config),
+            "--output",
+            str(output),
+            "--seed",
+            "999",
+            "--no-validate",
+        ],
+    )
     assert result.exit_code in (0, 1)

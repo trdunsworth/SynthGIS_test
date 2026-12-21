@@ -7,16 +7,23 @@ and generate_all_operational.
 
 from __future__ import annotations
 
-from shapely.geometry import LineString, Point, Polygon, box
-
 import geopandas as gpd
 import pytest
+from shapely.geometry import LineString, Point, Polygon, box
 
 from synthgis.config import (
-    AddressingConfig, AddressingScheme, CRSConfig, ExtentConfig,
-    MetadataConfig, OperationalConfig, OutputConfig,
-    RoadClass, StreetHierarchyConfig, StreetHierarchyLevelConfig,
-    TownSpec, ZoningConfig, ZoningTypeConfig,
+    AddressingConfig,
+    AddressingScheme,
+    CRSConfig,
+    ExtentConfig,
+    MetadataConfig,
+    OperationalConfig,
+    RoadClass,
+    StreetHierarchyConfig,
+    StreetHierarchyLevelConfig,
+    TownSpec,
+    ZoningConfig,
+    ZoningTypeConfig,
 )
 from synthgis.operational import (
     generate_all_operational,
@@ -26,57 +33,94 @@ from synthgis.operational import (
 )
 from synthgis.seeding import SeedState
 
-
 # ─── Fixtures ───────────────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def operational_spec():
     return TownSpec(
         metadata=MetadataConfig(
-            name="OpsTown", state="OT", county="Test County",
-            municipality="Opsville", nguid_domain="optest.local",
+            name="OpsTown",
+            state="OT",
+            county="Test County",
+            municipality="Opsville",
+            nguid_domain="optest.local",
         ),
         crs=CRSConfig(),
         extent=ExtentConfig(minx=0, maxx=10000, miny=0, maxy=10000),
         street_hierarchy=StreetHierarchyConfig(
             arterial=StreetHierarchyLevelConfig(
-                target_length_km=5, spacing_m=500, road_class=RoadClass.STATE_HIGHWAY, speed_mph=45,
+                target_length_km=5,
+                spacing_m=500,
+                road_class=RoadClass.STATE_HIGHWAY,
+                speed_mph=45,
             ),
             collector=StreetHierarchyLevelConfig(
-                target_length_km=10, spacing_m=200, road_class=RoadClass.COUNTY, speed_mph=35,
+                target_length_km=10,
+                spacing_m=200,
+                road_class=RoadClass.COUNTY,
+                speed_mph=35,
             ),
             local=StreetHierarchyLevelConfig(
-                target_length_km=25, spacing_m=100, road_class=RoadClass.LOCAL, speed_mph=25,
+                target_length_km=25,
+                spacing_m=100,
+                road_class=RoadClass.LOCAL,
+                speed_mph=25,
             ),
             cul_de_sac=StreetHierarchyLevelConfig(
-                target_length_km=2, spacing_m=50, road_class=RoadClass.LOCAL, speed_mph=15,
+                target_length_km=2,
+                spacing_m=50,
+                road_class=RoadClass.LOCAL,
+                speed_mph=15,
             ),
         ),
         zoning=ZoningConfig(
             residential=ZoningTypeConfig(
-                proportion=0.7, min_parcel_sqm=400, max_parcel_sqm=2000,
-                setback_m=6, building_coverage=0.35, floors=[1, 2],
+                proportion=0.7,
+                min_parcel_sqm=400,
+                max_parcel_sqm=2000,
+                setback_m=6,
+                building_coverage=0.35,
+                floors=[1, 2],
             ),
             commercial=ZoningTypeConfig(
-                proportion=0.2, min_parcel_sqm=1000, max_parcel_sqm=10000,
-                setback_m=10, building_coverage=0.5, floors=[1, 3],
+                proportion=0.2,
+                min_parcel_sqm=1000,
+                max_parcel_sqm=10000,
+                setback_m=10,
+                building_coverage=0.5,
+                floors=[1, 3],
             ),
             industrial=ZoningTypeConfig(
-                proportion=0.05, min_parcel_sqm=5000, max_parcel_sqm=50000,
-                setback_m=15, building_coverage=0.6, floors=[1, 2],
+                proportion=0.05,
+                min_parcel_sqm=5000,
+                max_parcel_sqm=50000,
+                setback_m=15,
+                building_coverage=0.6,
+                floors=[1, 2],
             ),
             civic=ZoningTypeConfig(
-                proportion=0.05, min_parcel_sqm=2000, max_parcel_sqm=20000,
-                setback_m=10, building_coverage=0.4, floors=[1, 3],
+                proportion=0.05,
+                min_parcel_sqm=2000,
+                max_parcel_sqm=20000,
+                setback_m=10,
+                building_coverage=0.4,
+                floors=[1, 3],
             ),
         ),
         addressing=AddressingConfig(
-            scheme=AddressingScheme.GRID_QUADRANT, quadrant_origin="center",
-            base_interval=100, parity="even_odd",
+            scheme=AddressingScheme.GRID_QUADRANT,
+            quadrant_origin="center",
+            base_interval=100,
+            parity="even_odd",
         ),
         operational=OperationalConfig(
-            psap_count=1, fire_stations=2, police_stations=1, ems_stations=2,
-            hospitals=1, response_zones_per_service=3,
+            psap_count=1,
+            fire_stations=2,
+            police_stations=1,
+            ems_stations=2,
+            hospitals=1,
+            response_zones_per_service=3,
         ),
         seed=42,
     )
@@ -85,19 +129,21 @@ def operational_spec():
 @pytest.fixture
 def sample_streets_ops():
     lines = [
-        LineString([(0, 0), (10000, 0)]),      # arterial
-        LineString([(0, 5000), (10000, 5000)]), # arterial
-        LineString([(0, 0), (0, 10000)]),       # arterial
+        LineString([(0, 0), (10000, 0)]),  # arterial
+        LineString([(0, 5000), (10000, 5000)]),  # arterial
+        LineString([(0, 0), (0, 10000)]),  # arterial
     ]
     records = []
     for i, line in enumerate(lines):
-        records.append({
-            "NGUID": f"urn:emergency:uid:gid:optest.local:rcl-{i+1:06d}",
-            "St_Name": f"Street {i+1}",
-            "RoadClass": "SH" if i < 3 else "LO",
-            "SpeedLimit": 45 if i < 3 else 25,
-            "geometry": line,
-        })
+        records.append(
+            {
+                "NGUID": f"urn:emergency:uid:gid:optest.local:rcl-{i + 1:06d}",
+                "St_Name": f"Street {i + 1}",
+                "RoadClass": "SH" if i < 3 else "LO",
+                "SpeedLimit": 45 if i < 3 else 25,
+                "geometry": line,
+            }
+        )
     return gpd.GeoDataFrame(records, crs="EPSG:2263")
 
 
@@ -105,53 +151,105 @@ def sample_streets_ops():
 def sample_boundaries_ops():
     town_box = box(0, 0, 10000, 10000)
     return {
-        "provisioning": gpd.GeoDataFrame([{
-            "NGUID": "urn:emergency:uid:gid:optest.local:prov-000001",
-            "Name": "Opsville Provisioning", "ServiceURN": "urn:emergency:service:sos.provisioning",
-            "State": "OT", "County": "Test County", "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC", "Disclaimer": "SYNTHETIC DATA",
-            "geometry": town_box,
-        }], crs="EPSG:2263"),
-        "psap": gpd.GeoDataFrame([{
-            "NGUID": "urn:emergency:uid:gid:optest.local:psap-000001",
-            "Name": "Opsville PSAP 1", "ServiceURN": "urn:emergency:service:sos.psap",
-            "ServiceNum": "911-001", "State": "OT", "County": "Test County",
-            "Inc_Muni": "Opsville", "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC", "Disclaimer": "SYNTHETIC DATA",
-            "geometry": town_box,
-        }], crs="EPSG:2263"),
-        "fire": gpd.GeoDataFrame([{
-            "NGUID": "urn:emergency:uid:gid:optest.local:fire-000001",
-            "Name": "Opsville Fire District 1", "ServiceURN": "urn:emergency:service:sos.fire",
-            "ServiceNum": "FD-001", "State": "OT", "County": "Test County",
-            "Inc_Muni": "Opsville", "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC", "Disclaimer": "SYNTHETIC DATA",
-            "geometry": town_box,
-        }], crs="EPSG:2263"),
-        "police": gpd.GeoDataFrame([{
-            "NGUID": "urn:emergency:uid:gid:optest.local:police-000001",
-            "Name": "Opsville Police Beat 1", "ServiceURN": "urn:emergency:service:sos.police",
-            "ServiceNum": "PD-001", "State": "OT", "County": "Test County",
-            "Inc_Muni": "Opsville", "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC", "Disclaimer": "SYNTHETIC DATA",
-            "geometry": town_box,
-        }], crs="EPSG:2263"),
-        "ems": gpd.GeoDataFrame([{
-            "NGUID": "urn:emergency:uid:gid:optest.local:ems-000001",
-            "Name": "Opsville EMS Zone 1", "ServiceURN": "urn:emergency:service:sos.ems",
-            "ServiceNum": "EMS-001", "State": "OT", "County": "Test County",
-            "Inc_Muni": "Opsville", "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC", "Disclaimer": "SYNTHETIC DATA",
-            "geometry": town_box,
-        }], crs="EPSG:2263"),
+        "provisioning": gpd.GeoDataFrame(
+            [
+                {
+                    "NGUID": "urn:emergency:uid:gid:optest.local:prov-000001",
+                    "Name": "Opsville Provisioning",
+                    "ServiceURN": "urn:emergency:service:sos.provisioning",
+                    "State": "OT",
+                    "County": "Test County",
+                    "DateUpdate": "2026-01-01",
+                    "DataSource": "SYNTHETIC",
+                    "Disclaimer": "SYNTHETIC DATA",
+                    "geometry": town_box,
+                }
+            ],
+            crs="EPSG:2263",
+        ),
+        "psap": gpd.GeoDataFrame(
+            [
+                {
+                    "NGUID": "urn:emergency:uid:gid:optest.local:psap-000001",
+                    "Name": "Opsville PSAP 1",
+                    "ServiceURN": "urn:emergency:service:sos.psap",
+                    "ServiceNum": "911-001",
+                    "State": "OT",
+                    "County": "Test County",
+                    "Inc_Muni": "Opsville",
+                    "DateUpdate": "2026-01-01",
+                    "DataSource": "SYNTHETIC",
+                    "Disclaimer": "SYNTHETIC DATA",
+                    "geometry": town_box,
+                }
+            ],
+            crs="EPSG:2263",
+        ),
+        "fire": gpd.GeoDataFrame(
+            [
+                {
+                    "NGUID": "urn:emergency:uid:gid:optest.local:fire-000001",
+                    "Name": "Opsville Fire District 1",
+                    "ServiceURN": "urn:emergency:service:sos.fire",
+                    "ServiceNum": "FD-001",
+                    "State": "OT",
+                    "County": "Test County",
+                    "Inc_Muni": "Opsville",
+                    "DateUpdate": "2026-01-01",
+                    "DataSource": "SYNTHETIC",
+                    "Disclaimer": "SYNTHETIC DATA",
+                    "geometry": town_box,
+                }
+            ],
+            crs="EPSG:2263",
+        ),
+        "police": gpd.GeoDataFrame(
+            [
+                {
+                    "NGUID": "urn:emergency:uid:gid:optest.local:police-000001",
+                    "Name": "Opsville Police Beat 1",
+                    "ServiceURN": "urn:emergency:service:sos.police",
+                    "ServiceNum": "PD-001",
+                    "State": "OT",
+                    "County": "Test County",
+                    "Inc_Muni": "Opsville",
+                    "DateUpdate": "2026-01-01",
+                    "DataSource": "SYNTHETIC",
+                    "Disclaimer": "SYNTHETIC DATA",
+                    "geometry": town_box,
+                }
+            ],
+            crs="EPSG:2263",
+        ),
+        "ems": gpd.GeoDataFrame(
+            [
+                {
+                    "NGUID": "urn:emergency:uid:gid:optest.local:ems-000001",
+                    "Name": "Opsville EMS Zone 1",
+                    "ServiceURN": "urn:emergency:service:sos.ems",
+                    "ServiceNum": "EMS-001",
+                    "State": "OT",
+                    "County": "Test County",
+                    "Inc_Muni": "Opsville",
+                    "DateUpdate": "2026-01-01",
+                    "DataSource": "SYNTHETIC",
+                    "Disclaimer": "SYNTHETIC DATA",
+                    "geometry": town_box,
+                }
+            ],
+            crs="EPSG:2263",
+        ),
     }
 
 
 # ─── generate_stations tests ────────────────────────────────────────────────
 
+
 def test_generate_stations(operational_spec, sample_streets_ops, sample_boundaries_ops):
     stations = generate_stations(
-        operational_spec, sample_streets_ops, sample_boundaries_ops,
+        operational_spec,
+        sample_streets_ops,
+        sample_boundaries_ops,
         SeedState.from_master(42),
     )
     assert "fire" in stations
@@ -164,9 +262,13 @@ def test_generate_stations(operational_spec, sample_streets_ops, sample_boundari
     assert len(stations["hospital"]) == operational_spec.operational.hospitals
 
 
-def test_generate_stations_has_required_fields(operational_spec, sample_streets_ops, sample_boundaries_ops):
+def test_generate_stations_has_required_fields(
+    operational_spec, sample_streets_ops, sample_boundaries_ops
+):
     stations = generate_stations(
-        operational_spec, sample_streets_ops, sample_boundaries_ops,
+        operational_spec,
+        sample_streets_ops,
+        sample_boundaries_ops,
         SeedState.from_master(42),
     )
     for service, gdf in stations.items():
@@ -179,10 +281,14 @@ def test_generate_stations_has_required_fields(operational_spec, sample_streets_
             assert all(g.is_valid for g in gdf.geometry)
 
 
-def test_generate_stations_within_boundaries(operational_spec, sample_streets_ops, sample_boundaries_ops):
+def test_generate_stations_within_boundaries(
+    operational_spec, sample_streets_ops, sample_boundaries_ops
+):
     """Stations should be within their service boundaries."""
     stations = generate_stations(
-        operational_spec, sample_streets_ops, sample_boundaries_ops,
+        operational_spec,
+        sample_streets_ops,
+        sample_boundaries_ops,
         SeedState.from_master(42),
     )
     for service in ["fire", "police", "ems"]:
@@ -191,27 +297,31 @@ def test_generate_stations_within_boundaries(operational_spec, sample_streets_op
         if len(station_gdf) > 0:
             boundary_union = boundary.geometry.unary_union
             for _, station in station_gdf.iterrows():
-                assert station.geometry.within(boundary_union.buffer(1)), \
+                assert station.geometry.within(boundary_union.buffer(1)), (
                     f"{service} station outside its boundary"
+                )
 
 
 # ─── generate_response_zones tests ─────────────────────────────────────────
 
+
 def test_generate_response_zones(operational_spec, sample_boundaries_ops):
     stations = {
-        "fire": gpd.GeoDataFrame([{
-            "StationNum": "FD-01", "geometry": Point(5000, 5000)
-        }], crs="EPSG:2263"),
-        "police": gpd.GeoDataFrame([{
-            "StationNum": "PD-01", "geometry": Point(5000, 5000)
-        }], crs="EPSG:2263"),
-        "ems": gpd.GeoDataFrame([{
-            "StationNum": "EMS-01", "geometry": Point(5000, 5000)
-        }], crs="EPSG:2263"),
+        "fire": gpd.GeoDataFrame(
+            [{"StationNum": "FD-01", "geometry": Point(5000, 5000)}], crs="EPSG:2263"
+        ),
+        "police": gpd.GeoDataFrame(
+            [{"StationNum": "PD-01", "geometry": Point(5000, 5000)}], crs="EPSG:2263"
+        ),
+        "ems": gpd.GeoDataFrame(
+            [{"StationNum": "EMS-01", "geometry": Point(5000, 5000)}], crs="EPSG:2263"
+        ),
     }
     zones = generate_response_zones(
-        operational_spec, sample_boundaries_ops, stations,
-        sample_streets_ops := gpd.GeoDataFrame(columns=["geometry"], crs="EPSG:2263"),
+        operational_spec,
+        sample_boundaries_ops,
+        stations,
+        _sample_streets_ops := gpd.GeoDataFrame(columns=["geometry"], crs="EPSG:2263"),
         SeedState.from_master(42),
     )
     assert "fire" in zones
@@ -226,18 +336,27 @@ def test_generate_response_zones(operational_spec, sample_boundaries_ops):
 
 # ─── generate_run_cards tests ───────────────────────────────────────────────
 
+
 def test_generate_run_cards(operational_spec):
     zones = {
-        "fire": gpd.GeoDataFrame([{
-            "ZoneNum": "FD-Z1", "StationID": "FD-01", "geometry": Polygon([(0, 0), (100, 0), (100, 100), (0, 100)])
-        }], crs="EPSG:2263"),
+        "fire": gpd.GeoDataFrame(
+            [
+                {
+                    "ZoneNum": "FD-Z1",
+                    "StationID": "FD-01",
+                    "geometry": Polygon([(0, 0), (100, 0), (100, 100), (0, 100)]),
+                }
+            ],
+            crs="EPSG:2263",
+        ),
         "police": gpd.GeoDataFrame(),
         "ems": gpd.GeoDataFrame(),
     }
     stations = {
-        "fire": gpd.GeoDataFrame([{
-            "StationNum": "FD-01", "Apparatus": "Engine, Ladder", "geometry": Point(50, 50)
-        }], crs="EPSG:2263"),
+        "fire": gpd.GeoDataFrame(
+            [{"StationNum": "FD-01", "Apparatus": "Engine, Ladder", "geometry": Point(50, 50)}],
+            crs="EPSG:2263",
+        ),
         "police": gpd.GeoDataFrame(),
         "ems": gpd.GeoDataFrame(),
     }
@@ -251,9 +370,12 @@ def test_generate_run_cards(operational_spec):
 
 # ─── generate_all_operational tests ─────────────────────────────────────────
 
+
 def test_generate_all_operational(operational_spec, sample_streets_ops, sample_boundaries_ops):
     result = generate_all_operational(
-        operational_spec, sample_streets_ops, sample_boundaries_ops,
+        operational_spec,
+        sample_streets_ops,
+        sample_boundaries_ops,
         SeedState.from_master(42),
     )
     assert "fire" in result
@@ -261,17 +383,22 @@ def test_generate_all_operational(operational_spec, sample_streets_ops, sample_b
     assert "ems" in result
     assert "hospital" in result
     # Zones and run cards should also be present
-    assert any(k.endswith("_zone") or "zone" in k.lower() for k in result.keys()) or \
-        "fire" in result
+    assert any(k.endswith("_zone") or "zone" in k.lower() for k in result) or "fire" in result
 
 
-def test_generate_all_operational_deterministic(operational_spec, sample_streets_ops, sample_boundaries_ops):
+def test_generate_all_operational_deterministic(
+    operational_spec, sample_streets_ops, sample_boundaries_ops
+):
     r1 = generate_all_operational(
-        operational_spec, sample_streets_ops, sample_boundaries_ops,
+        operational_spec,
+        sample_streets_ops,
+        sample_boundaries_ops,
         SeedState.from_master(42),
     )
     r2 = generate_all_operational(
-        operational_spec, sample_streets_ops, sample_boundaries_ops,
+        operational_spec,
+        sample_streets_ops,
+        sample_boundaries_ops,
         SeedState.from_master(42),
     )
     assert len(r1["fire"]) == len(r2["fire"])

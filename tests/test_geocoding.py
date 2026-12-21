@@ -13,8 +13,8 @@ import pytest
 
 from synthgis.geocoding import GeocodeResult, SynthAddressValidator, create_address_validator
 
-
 # ─── GeocodeResult tests ────────────────────────────────────────────────────
+
 
 def test_geocode_result_creation():
     result = GeocodeResult(
@@ -32,6 +32,7 @@ def test_geocode_result_creation():
 
 
 # ─── SynthAddressValidator tests ────────────────────────────────────────────
+
 
 def test_validator_init_nominatim():
     validator = SynthAddressValidator(provider="nominatim")
@@ -74,6 +75,7 @@ def test_validator_geocode_not_found():
 
 def test_validator_geocode_timeout():
     from geopy.exc import GeocoderTimedOut
+
     validator = SynthAddressValidator(provider="nominatim")
     with patch.object(validator.geocoder, "geocode", side_effect=GeocoderTimedOut("timeout")):
         result = validator.geocode("123 Main St")
@@ -95,6 +97,7 @@ def test_validator_reverse_geocode_success():
 
 def test_validator_reverse_geocode_timeout():
     from geopy.exc import GeocoderTimedOut
+
     validator = SynthAddressValidator(provider="nominatim")
     with patch.object(validator.geocoder, "reverse", side_effect=GeocoderTimedOut("timeout")):
         result = validator.reverse_geocode(40.7128, -74.0060)
@@ -124,6 +127,7 @@ def test_validator_validate_synthetic_address_not_found():
 
 
 # ─── Factory function tests ─────────────────────────────────────────────────
+
 
 def test_create_address_validator():
     validator = create_address_validator(provider="photon", timeout=60)

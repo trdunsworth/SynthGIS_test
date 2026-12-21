@@ -11,23 +11,25 @@ Uses momepy for graph↔GeoDataFrame conversion and topology enforcement.
 
 from __future__ import annotations
 
-import pandas as pd
 from dataclasses import dataclass
-from typing import Literal
 
 import geopandas as gpd
+import momepy
 import networkx as nx
 import numpy as np
-from shapely.geometry import LineString, Point, Polygon, box, MultiPoint
-from shapely.ops import linemerge, polygonize, split, unary_union
-from shapely import make_valid, set_precision
-
-import momepy
+import pandas as pd
 from pysgn import geo_watts_strogatz_network
+from shapely import make_valid, set_precision
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import polygonize, unary_union
 
 from ..config import (
-    TownSpec, StreetHierarchyConfig, RoadClass, Classification, SurfaceType,
+    Classification,
+    RoadClass,
     SegmentType,
+    StreetHierarchyLevelConfig,
+    SurfaceType,
+    TownSpec,
 )
 from ..seeding import SeedState, make_nguid
 from .naming import StreetNameGenerator
@@ -37,6 +39,7 @@ from .topology import clean_topology
 @dataclass(slots=True)
 class StreetNetwork:
     """Container for street network at different hierarchy levels."""
+
     arterials: gpd.GeoDataFrame
     collectors: gpd.GeoDataFrame
     locals: gpd.GeoDataFrame
@@ -93,7 +96,7 @@ class StreetNetworkGenerator:
         """Generate arterial backbone — grid with organic perturbations."""
         rng = self.seed_state.rng("streets.arterial")
         config = self.hierarchy.arterial
-        extent_box = box(self.extent.minx, self.extent.miny, self.extent.maxx, self.extent.maxy)
+        box(self.extent.minx, self.extent.miny, self.extent.maxx, self.extent.maxy)
 
         lines = []
 
@@ -114,7 +117,7 @@ class StreetNetworkGenerator:
             x += rng.uniform(-spacing * 0.1, spacing * 0.1)
             x = min(max(x, self.extent.minx), self.extent.maxx)
             line = LineString([(x, self.extent.miny), (x, self.extent.maxy)])
-            lines.append(self._make_street_record(line, config, f"Arterial NS {i+1}", rng))
+            lines.append(self._make_street_record(line, config, f"Arterial NS {i + 1}", rng))
 
         # E-W arterials
         for i in range(num_ew + 1):
@@ -122,7 +125,7 @@ class StreetNetworkGenerator:
             y += rng.uniform(-spacing * 0.1, spacing * 0.1)
             y = min(max(y, self.extent.miny), self.extent.maxy)
             line = LineString([(self.extent.minx, y), (self.extent.maxx, y)])
-            lines.append(self._make_street_record(line, config, f"Arterial EW {i+1}", rng))
+            lines.append(self._make_street_record(line, config, f"Arterial EW {i + 1}", rng))
 
         # Add diagonal/organic arterials (Watts-Strogatz on grid nodes)
         if len(lines) > 4:
@@ -161,7 +164,7 @@ class StreetNetworkGenerator:
                 nodes_gdf,
                 k=min(4, len(arterial_nodes) - 1),
                 p=0.3,
-                constraint=lambda u, v: True,  # Allow any connection
+                constraint=lambda _u, _v: True,  # Allow any connection
                 # Seed from our substream: unseeded PySGN broke determinism
                 random_state=int(rng.integers(0, 2**31 - 1)),
             )
@@ -173,7 +176,7 @@ class StreetNetworkGenerator:
         # PySGN returns integer node indices; look up actual coordinates
         idx_to_pt = {i: nodes_gdf.geometry.iloc[i] for i in range(len(nodes_gdf))}
         collector_lines = []
-        for u, v, data in collector_graph.edges(data=True):
+        for u, v, _data in collector_graph.edges(data=True):
             u_pt = idx_to_pt.get(u)
             v_pt = idx_to_pt.get(v)
             if u_pt is None or v_pt is None:
@@ -181,21 +184,29 @@ class StreetNetworkGenerator:
             line = LineString([(u_pt.x, u_pt.y), (v_pt.x, v_pt.y)])
             # Only keep if not too close to existing arterial
             if self._far_from_existing(line, arterials, min_dist=50):
-                collector_lines.append(self._make_street_record(line, config, f"Collector {len(collector_lines)+1}", rng))
+                collector_lines.append(
+                    self._make_street_record(
+                        line, config, f"Collector {len(collector_lines) + 1}", rng
+                    )
+                )
 
         if not collector_lines:
             return gpd.GeoDataFrame(columns=arterials.columns, crs=self.crs)
 
         return gpd.GeoDataFrame(collector_lines, crs=self.crs)
 
-    def _generate_locals(self, arterials: gpd.GeoDataFrame, collectors: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    def _generate_locals(
+        self, arterials: gpd.GeoDataFrame, collectors: gpd.GeoDataFrame
+    ) -> gpd.GeoDataFrame:
         """Generate local streets within blocks."""
         rng = self.seed_state.rng("streets.local")
         config = self.hierarchy.local
         cul_config = self.hierarchy.cul_de_sac
 
         # Combine higher-order streets
-        higher_order = gpd.GeoDataFrame(pd.concat([arterials, collectors], ignore_index=True), crs=self.crs)
+        higher_order = gpd.GeoDataFrame(
+            pd.concat([arterials, collectors], ignore_index=True), crs=self.crs
+        )
         higher_order = clean_topology(higher_order)
 
         # Polygonize to get blocks
@@ -216,7 +227,7 @@ class StreetNetworkGenerator:
         self,
         block_poly: Polygon,
         config: StreetHierarchyLevelConfig,
-        cul_config: StreetHierarchyLevelConfig,
+        _cul_config: StreetHierarchyLevelConfig,
         rng: np.random.Generator,
     ) -> list[dict]:
         """Recursively subdivide a block into local streets."""
@@ -239,7 +250,9 @@ class StreetNetworkGenerator:
                 line = LineString([(x, bounds[1]), (x, bounds[3])])
                 clipped = line.intersection(block_poly)
                 if clipped.length > 20:  # Minimum length
-                    lines.append(self._make_street_record(clipped, config, f"Local {len(lines)+1}", rng))
+                    lines.append(
+                        self._make_street_record(clipped, config, f"Local {len(lines) + 1}", rng)
+                    )
         else:
             # Long axis is N-S, add E-W streets
             spacing = config.spacing_m
@@ -250,7 +263,9 @@ class StreetNetworkGenerator:
                 line = LineString([(bounds[0], y), (bounds[2], y)])
                 clipped = line.intersection(block_poly)
                 if clipped.length > 20:
-                    lines.append(self._make_street_record(clipped, config, f"Local {len(lines)+1}", rng))
+                    lines.append(
+                        self._make_street_record(clipped, config, f"Local {len(lines) + 1}", rng)
+                    )
 
         # Add cul-de-sacs at dead ends (simplified)
         # In full implementation, detect dead ends in graph and add cul-de-sacs
@@ -270,9 +285,7 @@ class StreetNetworkGenerator:
         gdf = gpd.GeoDataFrame(all_lines, crs=self.crs)
 
         # Clean topology: split at intersections, snap, validate
-        gdf = clean_topology(gdf)
-
-        return gdf
+        return clean_topology(gdf)
 
     def _polygonize_blocks(self, streets: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
         """Polygonize street network to get block polygons."""
@@ -319,7 +332,7 @@ class StreetNetworkGenerator:
         self,
         geometry: LineString,
         config: StreetHierarchyLevelConfig,
-        base_name: str,
+        _base_name: str,
         rng: np.random.Generator,
     ) -> dict:
         """Create a street record with NENA fields."""
@@ -344,29 +357,28 @@ class StreetNetworkGenerator:
             surface = SurfaceType.ASPHALT.value if rng.random() < 0.99 else SurfaceType.GRAVEL.value
         elif rc == RoadClass.STATE_HIGHWAY:
             surface = SurfaceType.ASPHALT.value if rng.random() < 0.90 else SurfaceType.GRAVEL.value
-        elif rc == RoadClass.COUNTY:
+        elif rc == RoadClass.COUNTY or rc == RoadClass.LOCAL:
             surface = rng.choice(
                 [SurfaceType.ASPHALT.value, SurfaceType.GRAVEL.value, SurfaceType.SOIL.value],
-                p=[0.60, 0.35, 0.05]
-            )
-        elif rc == RoadClass.LOCAL:
-            surface = rng.choice(
-                [SurfaceType.ASPHALT.value, SurfaceType.GRAVEL.value, SurfaceType.SOIL.value],
-                p=[0.60, 0.35, 0.05]
+                p=[0.60, 0.35, 0.05],
             )
         elif rc == RoadClass.PRIVATE:
             surface = rng.choice(
-                [SurfaceType.ASPHALT.value, SurfaceType.GRAVEL.value],
-                p=[0.40, 0.60]
+                [SurfaceType.ASPHALT.value, SurfaceType.GRAVEL.value], p=[0.40, 0.60]
             )
         elif rc == RoadClass.RAMP:
             surface = SurfaceType.ASPHALT.value
         elif rc == RoadClass.TRAIL:
             surface = SurfaceType.DIRT.value
         elif rc == RoadClass.ALLEY:
-            surface = rng.choice([SurfaceType.ASPHALT.value, SurfaceType.GRAVEL.value, SurfaceType.DIRT.value], p=[0.5, 0.3, 0.2])
+            surface = rng.choice(
+                [SurfaceType.ASPHALT.value, SurfaceType.GRAVEL.value, SurfaceType.DIRT.value],
+                p=[0.5, 0.3, 0.2],
+            )
         elif rc == RoadClass.SERVICE:
-            surface = rng.choice([SurfaceType.ASPHALT.value, SurfaceType.GRAVEL.value], p=[0.6, 0.4])
+            surface = rng.choice(
+                [SurfaceType.ASPHALT.value, SurfaceType.GRAVEL.value], p=[0.6, 0.4]
+            )
         elif rc == RoadClass.WALKWAY:
             surface = SurfaceType.CONCRETE.value
         elif rc == RoadClass.PARKING_LOT:
@@ -390,15 +402,21 @@ class StreetNetworkGenerator:
         if rc == RoadClass.INTERSTATE:
             segment_type = SegmentType.INTERSTATE.value
         elif rc in (RoadClass.US_HIGHWAY, RoadClass.STATE_HIGHWAY):
-            segment_type = rng.choice([
-                SegmentType.OTHER_CENTERLINE.value,
-                SegmentType.BRIDGE_OVERPASS.value,
-            ], p=[0.9, 0.1])
+            segment_type = rng.choice(
+                [
+                    SegmentType.OTHER_CENTERLINE.value,
+                    SegmentType.BRIDGE_OVERPASS.value,
+                ],
+                p=[0.9, 0.1],
+            )
         elif rc == RoadClass.COUNTY:
-            segment_type = rng.choice([
-                SegmentType.OTHER_CENTERLINE.value,
-                SegmentType.DRIVEWAY.value,
-            ], p=[0.95, 0.05])
+            segment_type = rng.choice(
+                [
+                    SegmentType.OTHER_CENTERLINE.value,
+                    SegmentType.DRIVEWAY.value,
+                ],
+                p=[0.95, 0.05],
+            )
         else:
             segment_type = SegmentType.OTHER_CENTERLINE.value
 
@@ -513,10 +531,15 @@ class StreetNetworkGenerator:
                 if not (graph.has_edge(u_pt, v_pt) or graph.has_edge(v_pt, u_pt)):
                     line = LineString([u_pt, v_pt])
                     if self._far_from_existing(line, gdf, min_dist=30):
-                        new_lines.append(self._make_street_record(line, config, f"Arterial Conn {len(new_lines)+1}", rng))
+                        new_lines.append(
+                            self._make_street_record(
+                                line, config, f"Arterial Conn {len(new_lines) + 1}", rng
+                            )
+                        )
 
             if new_lines:
                 import pandas as pd
+
                 gdf = pd.concat([gdf, gpd.GeoDataFrame(new_lines, crs=self.crs)], ignore_index=True)
 
         except Exception:
@@ -524,7 +547,9 @@ class StreetNetworkGenerator:
 
         return gdf
 
-    def _far_from_existing(self, line: LineString, existing: gpd.GeoDataFrame, min_dist: float) -> bool:
+    def _far_from_existing(
+        self, line: LineString, existing: gpd.GeoDataFrame, min_dist: float
+    ) -> bool:
         """Check if line adds anything beyond the existing streets.
 
         A new connector's endpoints always TOUCH an existing street, so a
@@ -538,12 +563,11 @@ class StreetNetworkGenerator:
         midpoint = line.interpolate(0.5, normalized=True)
         tree = existing.sindex
         candidates = list(tree.query(line.buffer(min_dist)))
-        for idx in candidates:
-            if midpoint.distance(existing.geometry.iloc[idx]) < min_dist:
-                return False
-        return True
+        return all(midpoint.distance(existing.geometry.iloc[idx]) >= min_dist for idx in candidates)
 
-    def _fallback_collectors(self, config: StreetHierarchyLevelConfig, rng: np.random.Generator) -> gpd.GeoDataFrame:
+    def _fallback_collectors(
+        self, config: StreetHierarchyLevelConfig, rng: np.random.Generator
+    ) -> gpd.GeoDataFrame:
         """Fallback collector generation: simple grid."""
         lines = []
         spacing = config.spacing_m
@@ -556,11 +580,11 @@ class StreetNetworkGenerator:
         for i in range(num_ns):
             x = self.extent.minx + (i + 0.5) * width / num_ns
             line = LineString([(x, self.extent.miny), (x, self.extent.maxy)])
-            lines.append(self._make_street_record(line, config, f"Collector NS {i+1}", rng))
+            lines.append(self._make_street_record(line, config, f"Collector NS {i + 1}", rng))
 
         for i in range(num_ew):
             y = self.extent.miny + (i + 0.5) * height / num_ew
             line = LineString([(self.extent.minx, y), (self.extent.maxx, y)])
-            lines.append(self._make_street_record(line, config, f"Collector EW {i+1}", rng))
+            lines.append(self._make_street_record(line, config, f"Collector EW {i + 1}", rng))
 
         return gpd.GeoDataFrame(lines, crs=self.crs)

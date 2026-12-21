@@ -7,54 +7,209 @@ Ensures no conflict with real streets in the template region.
 
 from __future__ import annotations
 
-import numpy as np
 from dataclasses import dataclass
-from typing import Literal
+
+import numpy as np
 
 # Street name components (fictional, curated)
 STREET_NAMES = [
     # Nature
-    "Oak", "Pine", "Maple", "Cedar", "Elm", "Willow", "Birch", "Aspen",
-    "Sycamore", "Magnolia", "Dogwood", "Redwood", "Sequoia", "Cypress",
-    "Hickory", "Walnut", "Chestnut", "Beech", "Poplar", "Spruce", "Fir",
+    "Oak",
+    "Pine",
+    "Maple",
+    "Cedar",
+    "Elm",
+    "Willow",
+    "Birch",
+    "Aspen",
+    "Sycamore",
+    "Magnolia",
+    "Dogwood",
+    "Redwood",
+    "Sequoia",
+    "Cypress",
+    "Hickory",
+    "Walnut",
+    "Chestnut",
+    "Beech",
+    "Poplar",
+    "Spruce",
+    "Fir",
     # Geographic
-    "River", "Lake", "Creek", "Brook", "Stream", "Falls", "Rapids", "Bay",
-    "Harbor", "Cove", "Inlet", "Sound", "Channel", "Reach", "Bend",
+    "River",
+    "Lake",
+    "Creek",
+    "Brook",
+    "Stream",
+    "Falls",
+    "Rapids",
+    "Bay",
+    "Harbor",
+    "Cove",
+    "Inlet",
+    "Sound",
+    "Channel",
+    "Reach",
+    "Bend",
     # Descriptive
-    "Main", "Central", "First", "Second", "Third", "Fourth", "Fifth",
-    "Broad", "Wide", "Long", "Short", "High", "Low", "Upper", "Lower",
-    "New", "Old", "North", "South", "East", "West", "Middle", "Center",
+    "Main",
+    "Central",
+    "First",
+    "Second",
+    "Third",
+    "Fourth",
+    "Fifth",
+    "Broad",
+    "Wide",
+    "Long",
+    "Short",
+    "High",
+    "Low",
+    "Upper",
+    "Lower",
+    "New",
+    "Old",
+    "North",
+    "South",
+    "East",
+    "West",
+    "Middle",
+    "Center",
     # Historical/Abstract
-    "Liberty", "Union", "Freedom", "Independence", "Constitution", "Washington",
-    "Lincoln", "Jefferson", "Madison", "Monroe", "Adams", "Jackson",
-    "Franklin", "Hamilton", "Lafayette", "Greene", "Putnam", "Knox",
+    "Liberty",
+    "Union",
+    "Freedom",
+    "Independence",
+    "Constitution",
+    "Washington",
+    "Lincoln",
+    "Jefferson",
+    "Madison",
+    "Monroe",
+    "Adams",
+    "Jackson",
+    "Franklin",
+    "Hamilton",
+    "Lafayette",
+    "Greene",
+    "Putnam",
+    "Knox",
     # Surnames (common fictional)
-    "Miller", "Smith", "Johnson", "Williams", "Brown", "Jones", "Davis",
-    "Wilson", "Anderson", "Taylor", "Thomas", "Moore", "Martin", "Jackson",
+    "Miller",
+    "Smith",
+    "Johnson",
+    "Williams",
+    "Brown",
+    "Jones",
+    "Davis",
+    "Wilson",
+    "Anderson",
+    "Taylor",
+    "Thomas",
+    "Moore",
+    "Martin",
+    "Jackson",
     # Compound
-    "Spring", "Summer", "Autumn", "Winter", "Meadow", "Valley", "Hill",
-    "Ridge", "Mount", "Peak", "Summit", "Crest", "View", "Vista", "Horizon",
+    "Spring",
+    "Summer",
+    "Autumn",
+    "Winter",
+    "Meadow",
+    "Valley",
+    "Hill",
+    "Ridge",
+    "Mount",
+    "Peak",
+    "Summit",
+    "Crest",
+    "View",
+    "Vista",
+    "Horizon",
 ]
 
 STREET_PRE_TYPES = [
-    "Old", "New", "Upper", "Lower", "North", "South", "East", "West",
-    "Historic", "Former", "Original", "Main", "Front", "Back",
+    "Old",
+    "New",
+    "Upper",
+    "Lower",
+    "North",
+    "South",
+    "East",
+    "West",
+    "Historic",
+    "Former",
+    "Original",
+    "Main",
+    "Front",
+    "Back",
 ]
 
 STREET_POST_TYPES = [
     # High-frequency (Essex: RD 52%, DR 14%, LN 11%, ST 7%, TRL 6%, BLVD 2%, HWY 1.5%)
-    "Rd", "Dr", "Ln", "St", "Trl", "Blvd", "Hwy",
+    "Rd",
+    "Dr",
+    "Ln",
+    "St",
+    "Trl",
+    "Blvd",
+    "Hwy",
     # Medium-frequency (Alexandria: AVE 18%, PL 4%, CT 3%, RAMP 3%, HWY 2%, PKWY 2%, BLVD 2%)
-    "Ave", "Pl", "Ct", "Ramp", "Pkwy", "Cir", "Ter", "Row",
+    "Ave",
+    "Pl",
+    "Ct",
+    "Ramp",
+    "Pkwy",
+    "Cir",
+    "Ter",
+    "Row",
     # Low-frequency (<1% each across all datasets)
-    "Terrace", "Vw", "Vis", "Gln", "Mnr", "Crst", "Lndg", "Holw",
-    "Hts", "Mdws", "Ctr", "Spur", "Arc", "Mall", "Sq", "Mews",
-    "Plz", "Quay", "Psge", "Aly", "Dl", "Pt", "Path", "Cv",
-    "Trfy", "Tpke", "Expy", "Via", "Rdg", "Byp", "Vlg", "Run",
+    "Terrace",
+    "Vw",
+    "Vis",
+    "Gln",
+    "Mnr",
+    "Crst",
+    "Lndg",
+    "Holw",
+    "Hts",
+    "Mdws",
+    "Ctr",
+    "Spur",
+    "Arc",
+    "Mall",
+    "Sq",
+    "Mews",
+    "Plz",
+    "Quay",
+    "Psge",
+    "Aly",
+    "Dl",
+    "Pt",
+    "Path",
+    "Cv",
+    "Trfy",
+    "Tpke",
+    "Expy",
+    "Via",
+    "Rdg",
+    "Byp",
+    "Vlg",
+    "Run",
     # Additional Kansas long-tail types
-    "Xing", "Pass", "Bnd", "Curv", "Mws",
+    "Xing",
+    "Pass",
+    "Bnd",
+    "Curv",
+    "Mws",
     # Directional/location types (rare as suffixes)
-    "N", "S", "E", "W", "Ne", "Nw", "Se", "Sw",
+    "N",
+    "S",
+    "E",
+    "W",
+    "Ne",
+    "Nw",
+    "Se",
+    "Sw",
 ]
 
 # Weighted distribution matching combined Essex/Alexandria/Kansas reference data.
@@ -63,21 +218,21 @@ STREET_POST_TYPES = [
 STREET_POST_TYPE_WEIGHTS = [
     # High-frequency (0.7365 total)
     0.2565,  # Rd
-    0.10,    # Dr
-    0.18,    # St
-    0.08,    # Ave
-    0.05,    # Ln
-    0.04,    # Trl
-    0.02,    # Blvd
-    0.01,    # Hwy
+    0.10,  # Dr
+    0.18,  # St
+    0.08,  # Ave
+    0.05,  # Ln
+    0.04,  # Trl
+    0.02,  # Blvd
+    0.01,  # Hwy
     # Medium-frequency (0.13 total)
-    0.03,    # Pl
-    0.02,    # Ct
-    0.02,    # Ramp
-    0.02,    # Pkwy
-    0.01,    # Cir
-    0.02,    # Ter
-    0.01,    # Row
+    0.03,  # Pl
+    0.02,  # Ct
+    0.02,  # Ramp
+    0.02,  # Pkwy
+    0.01,  # Cir
+    0.02,  # Ter
+    0.01,  # Row
     0.0035,  # Terrace
     # Low-frequency (0.126 total across 36 types: Vw through Mws)
     0.0035,  # Vw
@@ -132,25 +287,73 @@ STREET_POST_DIRECTIONALS = ["N", "S", "E", "W", "NE", "NW", "SE", "SW"]
 
 # Full name expansions for CLDXF compliance
 ST_PREDIR_FULL_MAP = {
-    "N": "North", "S": "South", "E": "East", "W": "West",
-    "NE": "Northeast", "NW": "Northwest", "SE": "Southeast", "SW": "Southwest",
+    "N": "North",
+    "S": "South",
+    "E": "East",
+    "W": "West",
+    "NE": "Northeast",
+    "NW": "Northwest",
+    "SE": "Southeast",
+    "SW": "Southwest",
 }
 
 ST_POSTYP_FULL_MAP = {
-    "St": "Street", "Ave": "Avenue", "Blvd": "Boulevard", "Dr": "Drive",
-    "Rd": "Road", "Ln": "Lane", "Ct": "Court", "Pl": "Place", "Way": "Way",
-    "Trl": "Trail", "Cir": "Circle", "Ter": "Terrace", "Plz": "Plaza",
-    "Sq": "Square", "Mews": "Mews", "Quay": "Quay", "Psge": "Passage",
-    "Aly": "Alley", "Dl": "Dale", "Pt": "Point", "Path": "Path",
-    "Cv": "Cove", "Trfy": "Trafficway", "Tpke": "Turnpike", "Expy": "Expressway",
-    "Via": "Via", "Rdg": "Ridge", "Byp": "Bypass", "Vlg": "Village", "Run": "Run",
-    "Xing": "Crossing", "Pass": "Pass", "Bnd": "Bend", "Curv": "Curve",
-    "Mws": "Meadows", "Ctr": "Center", "Spur": "Spur", "Arc": "Arc",
-    "Mall": "Mall", "Vw": "View", "Vis": "Vista", "Gln": "Glen",
-    "Mnr": "Manor", "Crst": "Crest", "Lndg": "Landing", "Holw": "Hollow",
-    "Hts": "Heights", "Mdws": "Meadows", "N": "North", "S": "South",
-    "E": "East", "W": "West", "Ne": "Northeast", "Nw": "Northwest",
-    "Se": "Southeast", "Sw": "Southwest",
+    "St": "Street",
+    "Ave": "Avenue",
+    "Blvd": "Boulevard",
+    "Dr": "Drive",
+    "Rd": "Road",
+    "Ln": "Lane",
+    "Ct": "Court",
+    "Pl": "Place",
+    "Way": "Way",
+    "Trl": "Trail",
+    "Cir": "Circle",
+    "Ter": "Terrace",
+    "Plz": "Plaza",
+    "Sq": "Square",
+    "Mews": "Mews",
+    "Quay": "Quay",
+    "Psge": "Passage",
+    "Aly": "Alley",
+    "Dl": "Dale",
+    "Pt": "Point",
+    "Path": "Path",
+    "Cv": "Cove",
+    "Trfy": "Trafficway",
+    "Tpke": "Turnpike",
+    "Expy": "Expressway",
+    "Via": "Via",
+    "Rdg": "Ridge",
+    "Byp": "Bypass",
+    "Vlg": "Village",
+    "Run": "Run",
+    "Xing": "Crossing",
+    "Pass": "Pass",
+    "Bnd": "Bend",
+    "Curv": "Curve",
+    "Mws": "Meadows",
+    "Ctr": "Center",
+    "Spur": "Spur",
+    "Arc": "Arc",
+    "Mall": "Mall",
+    "Vw": "View",
+    "Vis": "Vista",
+    "Gln": "Glen",
+    "Mnr": "Manor",
+    "Crst": "Crest",
+    "Lndg": "Landing",
+    "Holw": "Hollow",
+    "Hts": "Heights",
+    "Mdws": "Meadows",
+    "N": "North",
+    "S": "South",
+    "E": "East",
+    "W": "West",
+    "Ne": "Northeast",
+    "Nw": "Northwest",
+    "Se": "Southeast",
+    "Sw": "Southwest",
 }
 
 
@@ -167,6 +370,7 @@ def _full_pre_dir(direction: str | None) -> str | None:
         return None
     return ST_PREDIR_FULL_MAP.get(direction, direction)
 
+
 STREET_PRE_MODIFIERS = ["Old", "New", "Historic", "Main", "Front", "Upper", "Lower"]
 STREET_POST_MODIFIERS = ["Ext", "Spur", "Conn", "Alt", "Bus", "Byp"]
 
@@ -176,6 +380,7 @@ PRE_TYPE_SEPARATORS = ["of the", "on the", "to the"]
 @dataclass(slots=True)
 class StreetNameParts:
     """Parsed street name components per NENA/CLDXF."""
+
     pre_modifier: str | None = None
     pre_directional: str | None = None
     pre_type: str | None = None
@@ -256,14 +461,17 @@ class StreetNameGenerator:
     def _generate_one(self) -> StreetNameParts:
         """Generate one street name with all components."""
         # Choose pattern
-        pattern = self.rng.choice([
-            "simple",           # Main St
-            "with_pre_dir",     # N Main St
-            "with_post_dir",    # Main St N
-            "with_pre_type",    # Old Main St
-            "with_both_dir",    # N Main St N
-            "full",             # Old N Main St N
-        ], p=[0.3, 0.2, 0.15, 0.15, 0.1, 0.1])
+        pattern = self.rng.choice(
+            [
+                "simple",  # Main St
+                "with_pre_dir",  # N Main St
+                "with_post_dir",  # Main St N
+                "with_pre_type",  # Old Main St
+                "with_both_dir",  # N Main St N
+                "full",  # Old N Main St N
+            ],
+            p=[0.3, 0.2, 0.15, 0.15, 0.1, 0.1],
+        )
 
         parts = StreetNameParts()
         parts.name = self.rng.choice(STREET_NAMES)
@@ -307,7 +515,16 @@ class StreetNameGenerator:
             The full street name string.
         """
         parts = []
-        for key in ["St_PreMod", "St_PreDir", "St_PreTyp", "St_PreTypSep", "St_Name", "St_PosTyp", "St_PosDir", "St_PosMod"]:
+        for key in [
+            "St_PreMod",
+            "St_PreDir",
+            "St_PreTyp",
+            "St_PreTypSep",
+            "St_Name",
+            "St_PosTyp",
+            "St_PosDir",
+            "St_PosMod",
+        ]:
             val = d.get(key)
             if val:
                 parts.append(val)
@@ -331,9 +548,26 @@ class StreetNameGenerator:
         local_names = []
 
         # Arterials: Use broader, more formal names
-        arterial_stems = [n for n in STREET_NAMES if n in
-            ["Main", "Central", "Broad", "Wide", "Long", "High", "Liberty", "Union",
-             "Washington", "Lincoln", "Jefferson", "Franklin", "Hamilton"]]
+        arterial_stems = [
+            n
+            for n in STREET_NAMES
+            if n
+            in [
+                "Main",
+                "Central",
+                "Broad",
+                "Wide",
+                "Long",
+                "High",
+                "Liberty",
+                "Union",
+                "Washington",
+                "Lincoln",
+                "Jefferson",
+                "Franklin",
+                "Hamilton",
+            ]
+        ]
         arterial_types = ["Blvd", "Ave", "Pkwy", "Hwy", "Tpke"]
 
         for _ in range(arterial_count):
@@ -345,9 +579,26 @@ class StreetNameGenerator:
             arterial_names.append(parts.to_dict())
 
         # Collectors: Nature, geographic
-        collector_stems = [n for n in STREET_NAMES if n in
-            ["River", "Lake", "Creek", "Brook", "Valley", "Ridge", "Hill",
-             "Meadow", "Spring", "Oak", "Maple", "Pine", "Cedar"]]
+        collector_stems = [
+            n
+            for n in STREET_NAMES
+            if n
+            in [
+                "River",
+                "Lake",
+                "Creek",
+                "Brook",
+                "Valley",
+                "Ridge",
+                "Hill",
+                "Meadow",
+                "Spring",
+                "Oak",
+                "Maple",
+                "Pine",
+                "Cedar",
+            ]
+        ]
         collector_types = ["Dr", "Rd", "Ave", "Blvd"]
 
         for _ in range(collector_count):
@@ -359,10 +610,32 @@ class StreetNameGenerator:
             collector_names.append(parts.to_dict())
 
         # Locals: Trees, short names, courts
-        local_stems = [n for n in STREET_NAMES if n in
-            ["Oak", "Pine", "Maple", "Cedar", "Elm", "Willow", "Birch", "Aspen",
-             "Dogwood", "Magnolia", "Spring", "Summer", "Autumn", "Winter",
-             "Meadow", "View", "Vista", "Crest", "Peak"]]
+        local_stems = [
+            n
+            for n in STREET_NAMES
+            if n
+            in [
+                "Oak",
+                "Pine",
+                "Maple",
+                "Cedar",
+                "Elm",
+                "Willow",
+                "Birch",
+                "Aspen",
+                "Dogwood",
+                "Magnolia",
+                "Spring",
+                "Summer",
+                "Autumn",
+                "Winter",
+                "Meadow",
+                "View",
+                "Vista",
+                "Crest",
+                "Peak",
+            ]
+        ]
         local_types = ["St", "Ln", "Ct", "Pl", "Way", "Trl", "Cir", "Loop"]
 
         for _ in range(local_count):

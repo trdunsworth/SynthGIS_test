@@ -6,15 +6,14 @@ Covers H3Indexer polyfill, cell conversion, k-ring, and zones_to_h3.
 
 from __future__ import annotations
 
-from shapely.geometry import Point, Polygon, box
-
 import geopandas as gpd
 import pytest
+from shapely.geometry import Point, Polygon, box
 
 from synthgis.h3_index import H3Indexer, create_h3_indexer
 
-
 # ─── H3Indexer tests ─────────────────────────────────────────────────────────
+
 
 def test_h3_indexer_init():
     """H3Indexer should store the resolution."""
@@ -53,7 +52,6 @@ def test_h3_indexer_cell_to_polygon():
 def test_h3_indexer_cells_to_geodataframe():
     """Converting cells to GeoDataFrame should work."""
     indexer = H3Indexer(resolution=9)
-    cells = ["8a2a1072b2bffff", "8a2a1072b2fffff"]  # example H3 cells
     # Use real cells from a point
     pt = Point(-74.0060, 40.7128)
     cell = indexer.point_to_cell(pt)

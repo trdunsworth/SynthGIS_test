@@ -8,19 +8,18 @@ dimensions for calibration experiments.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional
 
-import numpy as np
 from scipy.stats import qmc
 
 
 @dataclass(slots=True)
 class SamplePoint:
     """A single parameter sample point."""
+
     point_id: int
     parameters: dict[str, float]
-    morphology_metrics: Optional[dict[str, float]] = None
-    score: Optional[float] = None
+    morphology_metrics: dict[str, float] | None = None
+    score: float | None = None
 
 
 @dataclass(slots=True)
@@ -74,10 +73,7 @@ class LatinHypercubeSampler:
 
         self.samples = []
         for i in range(n_samples):
-            params = {
-                self.param_names[j]: float(scaled[i, j])
-                for j in range(self.n_params)
-            }
+            params = {self.param_names[j]: float(scaled[i, j]) for j in range(self.n_params)}
             self.samples.append(SamplePoint(point_id=i, parameters=params))
 
         return self.samples
@@ -86,7 +82,7 @@ class LatinHypercubeSampler:
         self,
         point_id: int,
         morphology_metrics: dict[str, float],
-        score: Optional[float] = None,
+        score: float | None = None,
     ) -> None:
         """Add morphology metrics and score to a sample point."""
         for sample in self.samples:

@@ -16,41 +16,43 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 import geopandas as gpd
 
-from .config import TownSpec
 from .expansion import (
-    TownExpander, ExpansionConfig, ExpansionMode, ExpansionProfile,
-    DensityGradient, GrowthTriggers
+    ExpansionConfig,
+    ExpansionMode,
+    ExpansionProfile,
+    TownExpander,
 )
-from .simulation import GrowthSimulator, CAConfig
 from .seeding import SeedState
-from .versioning import VersionManager, TownVersion, ChangeEntry, ChangeType, ChangeCategory
+from .simulation import CAConfig, GrowthSimulator
+from .versioning import ChangeCategory, ChangeEntry, ChangeType, VersionManager
 
 
 @dataclass(slots=True)
 class ScenarioConfig:
     """Configuration for a scenario branch."""
+
     name: str
     description: str = ""
-    base_version: str = "1.0.0"       # Version to branch from
-    expansion_mode: Optional[ExpansionMode] = None
+    base_version: str = "1.0.0"  # Version to branch from
+    expansion_mode: ExpansionMode | None = None
     expansion_area_ha: float = 0.0
     expansion_profile: ExpansionProfile = ExpansionProfile.SUBURBAN
-    simulation_steps: int = 0         # 0 = no simulation
-    simulation_config: Optional[CAConfig] = None
+    simulation_steps: int = 0  # 0 = no simulation
+    simulation_config: CAConfig | None = None
     create_version: bool = True
 
 
 @dataclass(slots=True)
 class ScenarioResult:
     """Result of running a scenario."""
+
     success: bool
     name: str
-    output_gpkg: Optional[Path] = None
-    version: Optional[str] = None
+    output_gpkg: Path | None = None
+    version: str | None = None
     area_added_ha: float = 0.0
     features_added: dict = field(default_factory=dict)
     growth_history: list = field(default_factory=list)
@@ -68,7 +70,7 @@ class ScenarioManager:
     def __init__(
         self,
         town_gpkg: Path,
-        town_dir: Optional[Path] = None,
+        town_dir: Path | None = None,
         seed: int | None = None,
     ):
         """
@@ -109,8 +111,10 @@ class ScenarioManager:
         # If branching from a specific version, load that version
         version_obj = self.version_manager.load()
         if version_obj and scenario_config.base_version != version_obj.version:
-            warnings.append(f"Branching from version {scenario_config.base_version}, "
-                          f"current version is {version_obj.version}")
+            warnings.append(
+                f"Branching from version {scenario_config.base_version}, "
+                f"current version is {version_obj.version}"
+            )
 
         # Apply expansion if configured
         new_layers: dict[str, gpd.GeoDataFrame] = {}
@@ -168,7 +172,9 @@ class ScenarioManager:
                     details={
                         "scenario": scenario_config.name,
                         "base_version": scenario_config.base_version,
-                        "expansion_mode": scenario_config.expansion_mode.value if scenario_config.expansion_mode else None,
+                        "expansion_mode": scenario_config.expansion_mode.value
+                        if scenario_config.expansion_mode
+                        else None,
                         "expansion_area_ha": scenario_config.expansion_area_ha,
                         "simulation_steps": scenario_config.simulation_steps,
                     },
@@ -186,6 +192,7 @@ class ScenarioManager:
             for name, gdf in new_layers.items():
                 if name in expander.layers and len(expander.layers[name]) > 0:
                     import pandas as pd
+
                     merged_layers[name] = gpd.GeoDataFrame(
                         pd.concat([expander.layers[name], gdf], ignore_index=True),
                         crs=expander.crs,
@@ -199,6 +206,7 @@ class ScenarioManager:
                     merged_layers[name] = gdf
 
             from .export.geopackage import export_geopackage
+
             export_geopackage(
                 layers=merged_layers,
                 spec=expander.spec,
@@ -224,7 +232,7 @@ class ScenarioManager:
 
     def compare_scenarios(
         self,
-        scenario_names: Optional[list[str]] = None,
+        scenario_names: list[str] | None = None,
     ) -> dict:
         """
         Compare multiple scenarios side by side.

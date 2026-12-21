@@ -10,16 +10,15 @@ Integrates the geopy library for geocoding services.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
+from geopy.exc import GeocoderServiceError, GeocoderTimedOut
 from geopy.geocoders import Nominatim, Photon
-from geopy.location import Location
-from geopy.exc import GeocoderTimedOut, GeocoderServiceError
 
 
 @dataclass
 class GeocodeResult:
     """Result of a geocoding query."""
+
     address: str
     latitude: float
     longitude: float
@@ -52,7 +51,7 @@ class SynthAddressValidator:
         else:
             raise ValueError(f"Unknown geocoding provider: {provider}")
 
-    def geocode(self, address: str) -> Optional[GeocodeResult]:
+    def geocode(self, address: str) -> GeocodeResult | None:
         """
         Geocode an address string to coordinates.
 
@@ -76,7 +75,7 @@ class SynthAddressValidator:
         except (GeocoderTimedOut, GeocoderServiceError):
             return None
 
-    def reverse_geocode(self, latitude: float, longitude: float) -> Optional[GeocodeResult]:
+    def reverse_geocode(self, latitude: float, longitude: float) -> GeocodeResult | None:
         """
         Reverse-geocode coordinates to an address.
 
@@ -106,7 +105,7 @@ class SynthAddressValidator:
         street_name: str,
         city: str,
         state: str,
-        postal_code: Optional[str] = None,
+        postal_code: str | None = None,
     ) -> dict:
         """
         Validate that a synthetic address pattern is plausible.

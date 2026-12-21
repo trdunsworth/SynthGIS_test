@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-import numpy as np
+import geopandas as gpd
 
 from ..config import TownSpec
 from ..seeding import SeedState
@@ -23,6 +23,7 @@ from ..seeding import SeedState
 @dataclass(slots=True)
 class SubAddress:
     """Complete sub-address for a unit within a building."""
+
     building: str | None = None
     floor: str | None = None
     unit: str | None = None
@@ -127,11 +128,11 @@ class SubAddressGenerator:
             "anchor_store": max(1, floors * 2),
             "cinema": 1,
             # County seat / civic center types (synthgis.features)
-            "courthouse": max(5, floors * 10),          # courtrooms/offices
+            "courthouse": max(5, floors * 10),  # courtrooms/offices
             "county_administration": max(5, floors * 10),
             "sheriff_office": max(3, floors * 5),
             "county_jail": 1,
-            "emergency_operations_center": 2,           # EOC / 911 center
+            "emergency_operations_center": 2,  # EOC / 911 center
             "clerk_recorder": max(3, floors * 6),
             "motor_vehicle_office": max(5, floors * 8),
             "public_works_office": max(1, floors * 2),
@@ -183,8 +184,17 @@ class SubAddressGenerator:
             sub.floor = str(self.rng.integers(1, floors + 1))
 
         # Unit number
-        if building_type in ("apartment", "office", "storage", "hotel", "university_dormitory",
-                             "dormitory", "student_housing", "office_tower", "corporate_hq"):
+        if building_type in (
+            "apartment",
+            "office",
+            "storage",
+            "hotel",
+            "university_dormitory",
+            "dormitory",
+            "student_housing",
+            "office_tower",
+            "corporate_hq",
+        ):
             # Apartment/office style: floor + unit number
             if sub.floor:
                 sub.unit = f"{sub.floor}{self.rng.integers(1, 10):02d}"
@@ -196,11 +206,21 @@ class SubAddressGenerator:
         elif building_type in ("warehouse", "factory", "light_industrial"):
             # Bay/Unit numbers
             sub.unit = f"Bay {self.rng.integers(1, 50)}"
-        elif building_type in ("school", "government", "hospital", "courthouse",
-                               "county_administration", "city_hall", "municipal_court",
-                               "clerk_recorder", "motor_vehicle_office",
-                               "health_department", "social_services_office",
-                               "sheriff_office", "police_headquarters"):
+        elif building_type in (
+            "school",
+            "government",
+            "hospital",
+            "courthouse",
+            "county_administration",
+            "city_hall",
+            "municipal_court",
+            "clerk_recorder",
+            "motor_vehicle_office",
+            "health_department",
+            "social_services_office",
+            "sheriff_office",
+            "police_headquarters",
+        ):
             # Room numbers
             sub.unit = f"Room {self.rng.integers(100, 999)}"
         else:

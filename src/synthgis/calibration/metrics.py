@@ -7,15 +7,10 @@ synthetic towns to real-city targets.
 
 from __future__ import annotations
 
-from typing import Optional
-
 import geopandas as gpd
-import momepy
 import numpy as np
-import pandas as pd
-from shapely.geometry import Point
 
-from ..validation.morphology import MorphologyValidator, validate_morphology
+from ..validation.morphology import validate_morphology
 
 
 class MorphologyMetrics:
@@ -91,15 +86,13 @@ class MorphologyMetrics:
                 coords = list(geom.coords)
                 all_coords.extend(coords)
         if all_coords:
-            unique_coords = set((round(c[0], 3), round(c[1], 3)) for c in all_coords)
+            unique_coords = {(round(c[0], 3), round(c[1], 3)) for c in all_coords}
             metrics["street_node_count"] = float(len(unique_coords))
 
         # Intersection density (nodes with degree > 1)
         from collections import Counter
-        coord_counts = Counter(
-            (round(c[0], 3), round(c[1], 3))
-            for c in all_coords
-        )
+
+        coord_counts = Counter((round(c[0], 3), round(c[1], 3)) for c in all_coords)
         intersections = sum(1 for c, count in coord_counts.items() if count > 1)
         metrics["street_intersection_count"] = float(intersections)
 
@@ -108,9 +101,7 @@ class MorphologyMetrics:
             total_length = streets.geometry.length.sum()
             # Straight-line distance between network bounds
             bounds = streets.total_bounds
-            straight_distance = np.sqrt(
-                (bounds[2] - bounds[0])**2 + (bounds[3] - bounds[1])**2
-            )
+            straight_distance = np.sqrt((bounds[2] - bounds[0]) ** 2 + (bounds[3] - bounds[1]) ** 2)
             if straight_distance > 0:
                 metrics["street_circuity"] = float(total_length / straight_distance)
 
@@ -128,7 +119,9 @@ class MorphologyMetrics:
         parcel_areas = parcels.geometry.area
         metrics["parcel_avg_area_m2"] = float(parcel_areas.mean())
         metrics["parcel_area_std_m2"] = float(parcel_areas.std())
-        metrics["parcel_area_cv"] = float(parcel_areas.std() / parcel_areas.mean() if parcel_areas.mean() > 0 else 0)
+        metrics["parcel_area_cv"] = float(
+            parcel_areas.std() / parcel_areas.mean() if parcel_areas.mean() > 0 else 0
+        )
 
         # Shape complexity (perimeter / sqrt(area))
         parcel_perimeters = parcels.geometry.length
@@ -161,7 +154,8 @@ class MorphologyMetrics:
             metrics["building_avg_floors"] = float(building_floors.mean())
             metrics["building_floor_area_ratio"] = float(
                 (building_areas * building_floors).sum() / building_areas.sum()
-                if building_areas.sum() > 0 else 0
+                if building_areas.sum() > 0
+                else 0
             )
 
         # Building orientation (alignment to streets)

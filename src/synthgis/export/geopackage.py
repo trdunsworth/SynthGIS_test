@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import geopandas as gpd
 import pyogrio
@@ -17,7 +17,6 @@ import pyogrio
 from ..config import TownSpec
 from ..seeding import SeedState
 from ..versioning import TownVersion, create_version_metadata
-
 
 # NENA layer order (required first, then strongly recommended, then recommended)
 NENA_LAYER_ORDER = [
@@ -75,9 +74,13 @@ NENA_LAYER_ORDER = [
 class GeoPackageExporter:
     """Exports SynthGIS layers to GeoPackage."""
 
-    def __init__(self, spec: TownSpec, seed_state: SeedState,
-                 metadata_extra: dict[str, Any] | None = None,
-                 version: Optional[TownVersion] = None):
+    def __init__(
+        self,
+        spec: TownSpec,
+        seed_state: SeedState,
+        metadata_extra: dict[str, Any] | None = None,
+        version: TownVersion | None = None,
+    ):
         self.spec = spec
         self.seed_state = seed_state
         # Extra key/value facts merged into the metadata layer (e.g.
@@ -180,10 +183,17 @@ class GeoPackageExporter:
     def _write_metadata_table(self, gpkg_path: Path, metadata: dict[str, Any]) -> None:
         """Write metadata as a non-spatial table in the GeoPackage."""
         # Create a simple key-value table
-        meta_gdf = gpd.GeoDataFrame({
-            "key": list(metadata.keys()),
-            "value": [json.dumps(v, default=str) if not isinstance(v, str) else v for v in metadata.values()],
-        }, geometry=None, crs=None)
+        meta_gdf = gpd.GeoDataFrame(
+            {
+                "key": list(metadata.keys()),
+                "value": [
+                    json.dumps(v, default=str) if not isinstance(v, str) else v
+                    for v in metadata.values()
+                ],
+            },
+            geometry=None,
+            crs=None,
+        )
 
         pyogrio.write_dataframe(
             meta_gdf,
@@ -196,15 +206,19 @@ class GeoPackageExporter:
     def _write_version_table(self, gpkg_path: Path, version) -> None:
         """Write version and changelog as non-spatial tables in the GeoPackage."""
         # Version table
-        version_gdf = gpd.GeoDataFrame({
-            "key": ["version", "base_version", "tags", "changelog_count"],
-            "value": [
-                version.version,
-                version.base_version or "",
-                json.dumps(version.tags),
-                str(len(version.changelog)),
-            ],
-        }, geometry=None, crs=None)
+        version_gdf = gpd.GeoDataFrame(
+            {
+                "key": ["version", "base_version", "tags", "changelog_count"],
+                "value": [
+                    version.version,
+                    version.base_version or "",
+                    json.dumps(version.tags),
+                    str(len(version.changelog)),
+                ],
+            },
+            geometry=None,
+            crs=None,
+        )
 
         pyogrio.write_dataframe(
             version_gdf,
@@ -216,18 +230,22 @@ class GeoPackageExporter:
 
         # Changelog table
         if version.changelog:
-            changelog_gdf = gpd.GeoDataFrame({
-                "id": [e.id for e in version.changelog],
-                "timestamp": [e.timestamp for e in version.changelog],
-                "version": [e.version for e in version.changelog],
-                "change_type": [e.change_type.value for e in version.changelog],
-                "category": [e.category.value for e in version.changelog],
-                "description": [e.description for e in version.changelog],
-                "details": [json.dumps(e.details) for e in version.changelog],
-                "author": [e.author for e in version.changelog],
-                "layer_affected": [e.layer_affected or "" for e in version.changelog],
-                "feature_count_delta": [e.feature_count_delta for e in version.changelog],
-            }, geometry=None, crs=None)
+            changelog_gdf = gpd.GeoDataFrame(
+                {
+                    "id": [e.id for e in version.changelog],
+                    "timestamp": [e.timestamp for e in version.changelog],
+                    "version": [e.version for e in version.changelog],
+                    "change_type": [e.change_type.value for e in version.changelog],
+                    "category": [e.category.value for e in version.changelog],
+                    "description": [e.description for e in version.changelog],
+                    "details": [json.dumps(e.details) for e in version.changelog],
+                    "author": [e.author for e in version.changelog],
+                    "layer_affected": [e.layer_affected or "" for e in version.changelog],
+                    "feature_count_delta": [e.feature_count_delta for e in version.changelog],
+                },
+                geometry=None,
+                crs=None,
+            )
 
             pyogrio.write_dataframe(
                 changelog_gdf,
@@ -239,10 +257,14 @@ class GeoPackageExporter:
 
             # Tags table
             if version.tags:
-                tags_gdf = gpd.GeoDataFrame({
-                    "tag_name": list(version.tags.keys()),
-                    "version": list(version.tags.values()),
-                }, geometry=None, crs=None)
+                tags_gdf = gpd.GeoDataFrame(
+                    {
+                        "tag_name": list(version.tags.keys()),
+                        "version": list(version.tags.values()),
+                    },
+                    geometry=None,
+                    crs=None,
+                )
 
                 pyogrio.write_dataframe(
                     tags_gdf,
@@ -259,7 +281,7 @@ def export_geopackage(
     seed_state: SeedState,
     output_path: str | Path,
     metadata_extra: dict[str, Any] | None = None,
-    version = None,
+    version=None,
 ) -> Path:
     """Convenience function to export to GeoPackage."""
     exporter = GeoPackageExporter(spec, seed_state, metadata_extra=metadata_extra, version=version)

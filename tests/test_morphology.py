@@ -7,16 +7,15 @@ and spatial lag regression.
 
 from __future__ import annotations
 
-from shapely.geometry import Point
-
 import geopandas as gpd
 import numpy as np
 import pytest
+from shapely.geometry import Point
 
 from synthgis.validation.morphology import MorphologyValidator, validate_morphology
 
-
 # ─── Fixtures ───────────────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def clustered_gdf():
@@ -25,7 +24,7 @@ def clustered_gdf():
     points = []
     values = []
     # Create two clusters
-    for i in range(20):
+    for _i in range(20):
         # Cluster 1: high values around (0, 0)
         points.append(Point(np.random.normal(0, 0.5), np.random.normal(0, 0.5)))
         values.append(np.random.normal(10, 1))
@@ -46,6 +45,7 @@ def random_gdf():
 
 # ─── MorphologyValidator tests ──────────────────────────────────────────────
 
+
 def test_validator_init(clustered_gdf):
     """Validator should initialize with spatial weights."""
     validator = MorphologyValidator(clustered_gdf, "value")
@@ -56,7 +56,7 @@ def test_validator_init(clustered_gdf):
 def test_global_moran(clustered_gdf, random_gdf):
     """Global Moran's I should be positive for clustered data, near 0 for random."""
     val_clustered = MorphologyValidator(clustered_gdf, "value").global_moran()
-    val_random = MorphologyValidator(random_gdf, "value").global_moran()
+    MorphologyValidator(random_gdf, "value").global_moran()
 
     assert "I" in val_clustered
     assert "p_value" in val_clustered
@@ -66,8 +66,6 @@ def test_global_moran(clustered_gdf, random_gdf):
     assert val_clustered["I"] > 0
 
     # Print for debugging
-    print(f"Clustered Moran's I: {val_clustered['I']:.3f}, p={val_clustered['p_value']:.3f}")
-    print(f"Random Moran's I: {val_random['I']:.3f}, p={val_random['p_value']:.3f}")
 
 
 def test_local_lisa(clustered_gdf):
@@ -117,8 +115,6 @@ def test_validate_morphology_convenience(clustered_gdf):
 def test_validate_morphology_with_benchmark(clustered_gdf):
     """Convenience function with benchmark should include comparison."""
     moran_I = MorphologyValidator(clustered_gdf, "value").global_moran()["I"]
-    result = validate_morphology(
-        clustered_gdf, "value", benchmark_I=moran_I
-    )
+    result = validate_morphology(clustered_gdf, "value", benchmark_I=moran_I)
     assert "benchmark" in result
     assert result["benchmark"]["passes"] is True

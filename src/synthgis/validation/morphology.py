@@ -9,16 +9,11 @@ Integrates libpysal, esda, and spreg for spatial statistics.
 
 from __future__ import annotations
 
-from typing import Optional
-
+import esda
 import geopandas as gpd
 import libpysal as lps
 import numpy as np
 import spreg
-import esda
-from shapely.geometry import Point
-
-from ..config import TownSpec
 
 
 class MorphologyValidator:
@@ -51,9 +46,7 @@ class MorphologyValidator:
             weights = lps.weights.Queen.from_dataframe(self.gdf)
         except Exception:
             # Fallback to KNN weights
-            coords = np.array(
-                [(g.x, g.y) for g in self.gdf.geometry.centroid]
-            )
+            coords = np.array([(g.x, g.y) for g in self.gdf.geometry.centroid])
             weights = lps.weights.KNN.from_array(coords, k=self.k_neighbors)
         weights.transform = "r"  # Row-standardize
         return weights
@@ -125,9 +118,7 @@ class MorphologyValidator:
 
         return result
 
-    def spatial_lag_regression(
-        self, dependent: str, independent: list[str]
-    ) -> dict:
+    def spatial_lag_regression(self, dependent: str, independent: list[str]) -> dict:
         """
         Run spatial lag regression (SLM) to model spatial relationships.
 
@@ -156,9 +147,7 @@ class MorphologyValidator:
             "aic": float(model.aic),
         }
 
-    def compare_to_benchmark(
-        self, benchmark_I: float, tolerance: float = 0.1
-    ) -> dict:
+    def compare_to_benchmark(self, benchmark_I: float, tolerance: float = 0.1) -> dict:
         """
         Compare Moran's I to a real-city benchmark.
 
@@ -187,7 +176,7 @@ class MorphologyValidator:
 def validate_morphology(
     gdf: gpd.GeoDataFrame,
     variable: str,
-    benchmark_I: Optional[float] = None,
+    benchmark_I: float | None = None,
     k_neighbors: int = 8,
 ) -> dict:
     """

@@ -10,20 +10,28 @@ Implements NENA address range standards:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from typing import Literal
 
 import geopandas as gpd
 import numpy as np
+from shapely import line_interpolate_point
 from shapely.geometry import LineString, Point
-from shapely import line_interpolate_point, line_locate_point
 
-from ..config import TownSpec, AddressingConfig, SiteClass, UnitType, AddressStatus, PlaceName, EsnPsapMsagConfig
+from ..config import (
+    AddressingConfig,
+    AddressStatus,
+    PlaceName,
+    SiteClass,
+    TownSpec,
+    UnitType,
+)
 from ..seeding import SeedState
 
 
-class Parity(str, Enum):
+class Parity(StrEnum):
     """NENA address parity codes."""
+
     EVEN = "E"
     ODD = "O"
     BOTH = "B"
@@ -33,6 +41,7 @@ class Parity(str, Enum):
 @dataclass
 class AddressRange:
     """Address range for one side of a street segment."""
+
     from_addr: int
     to_addr: int
     parity: Parity
@@ -47,9 +56,7 @@ class AddressRange:
             return address % 2 == 0
         if self.parity == Parity.ODD:
             return address % 2 == 1
-        if self.parity == Parity.ZERO:
-            return False
-        return True  # BOTH
+        return self.parity != Parity.ZERO
 
     def next_address(self, current: int) -> int | None:
         """Get next valid address in range after current."""
@@ -61,6 +68,7 @@ class AddressRange:
 @dataclass
 class StreetAddressRanges:
     """Complete address ranges for a street segment (both sides)."""
+
     left: AddressRange
     right: AddressRange
 
@@ -78,7 +86,7 @@ class StreetAddressRanges:
 
 def assign_address_ranges(
     streets: gpd.GeoDataFrame,
-    blocks: gpd.GeoDataFrame,
+    _blocks: gpd.GeoDataFrame,
     spec: TownSpec,
     seed_state: SeedState,
 ) -> gpd.GeoDataFrame:
@@ -126,7 +134,7 @@ def assign_address_ranges(
 def _assign_ranges_to_group(
     group: gpd.GeoDataFrame,
     addr_config: AddressingConfig,
-    rng: np.random.Generator,
+    _rng: np.random.Generator,
     spec: TownSpec,
 ) -> gpd.GeoDataFrame:
     """Assign address ranges to a single street name group.
@@ -241,10 +249,7 @@ def interpolate_address_point(
     if placement == "proportional":
         # Linear interpolation based on address position in range
         total = to_addr - from_addr
-        if total == 0:
-            fraction = 0.5
-        else:
-            fraction = (address_number - from_addr) / total
+        fraction = 0.5 if total == 0 else (address_number - from_addr) / total
         fraction = np.clip(fraction, 0.0, 1.0)
     else:
         # Uniform fraction
@@ -291,7 +296,6 @@ def generate_address_points_for_segment(
     Creates address points at interpolated positions for all addresses
     in the segment's ranges.
     """
-    from ..seeding import make_nguid
 
     points = []
     geometry = row.geometry
@@ -327,9 +331,7 @@ def generate_address_points_for_segment(
             return addr % 2 == 0
         if parity == Parity.ODD:
             return addr % 2 == 1
-        if parity == Parity.ZERO:
-            return False
-        return True  # BOTH
+        return parity != Parity.ZERO
 
     # Generate for left side
     addr = from_l
@@ -353,7 +355,7 @@ def generate_address_points_for_segment(
 def _make_address_point_record(
     street_row: gpd.GeoSeries,
     address_number: int,
-    side: Literal["L", "R"],
+    _side: Literal["L", "R"],
     geometry: Point,
     spec: TownSpec,
     rng: np.random.Generator,
@@ -392,26 +394,53 @@ def _make_address_point_record(
         "Building": building,
         "Floor": floor,
         "Unit": unit,
-        "UnitType": rng.choice([UnitType.APT.value, UnitType.STE.value, UnitType.LOT.value,
-                                UnitType.BLDG.value, UnitType.UNIT.value]) if unit else None,
+        "UnitType": rng.choice(
+            [
+                UnitType.APT.value,
+                UnitType.STE.value,
+                UnitType.LOT.value,
+                UnitType.BLDG.value,
+                UnitType.UNIT.value,
+            ]
+        )
+        if unit
+        else None,
         "Room": room,
         "Seat": seat,
         "PlaceType": place_type,
         "Placement": placement,
-        "SiteClass": rng.choice([
-            SiteClass.RESIDENTIAL.value, SiteClass.BUILDING_GENERAL.value,
-            SiteClass.COMMERCIAL.value, SiteClass.MEDICAL.value,
-            SiteClass.GOVERNMENT.value, SiteClass.EDUCATION.value,
-        ], p=[0.4, 0.2, 0.15, 0.1, 0.08, 0.07]),
-        "PlaceName": rng.choice([pn.value for pn in PlaceName], p=[0.4, 0.05, 0.05, 0.08, 0.05, 0.05, 0.05, 0.03, 0.04, 0.04, 0.04, 0.03, 0.03, 0.06]),
+        "SiteClass": rng.choice(
+            [
+                SiteClass.RESIDENTIAL.value,
+                SiteClass.BUILDING_GENERAL.value,
+                SiteClass.COMMERCIAL.value,
+                SiteClass.MEDICAL.value,
+                SiteClass.GOVERNMENT.value,
+                SiteClass.EDUCATION.value,
+            ],
+            p=[0.4, 0.2, 0.15, 0.1, 0.08, 0.07],
+        ),
+        "PlaceName": rng.choice(
+            [pn.value for pn in PlaceName],
+            p=[0.4, 0.05, 0.05, 0.08, 0.05, 0.05, 0.05, 0.03, 0.04, 0.04, 0.04, 0.03, 0.03, 0.06],
+        ),
         "Elev": round(float(rng.uniform(100, 2000)), 2),
         "Z": round(float(rng.uniform(100, 2000) * 0.3048), 2),
         "Status": AddressStatus.CURRENT.value,
         "CaptureMeth": rng.choice(["GPS", "AERIAL", "DIGITAL", "MANUAL"], p=[0.4, 0.3, 0.2, 0.1]),
         "LocalityCreatedDate": "2026-01-01",
         "LocalityModifiedDate": "2026-01-01",
-        "GUID": f"{rng.integers(1, 999999999):09d}-{rng.integers(1, 9999):04d}-{rng.integers(1, 9999):04d}-{rng.integers(1, 9999):04d}-{rng.integers(1, 999999999999999):015d}",
-        "FacilityID": f"SAP{rng.integers(1, 999999):06d}@{spec.metadata.county.lower()}.{spec.metadata.state.lower()}.gov",
+        "GUID": (
+            f"{rng.integers(1, 999999999):09d}-"
+            f"{rng.integers(1, 9999):04d}-"
+            f"{rng.integers(1, 9999):04d}-"
+            f"{rng.integers(1, 9999):04d}-"
+            f"{rng.integers(1, 999999999999999):015d}"
+        ),
+        "FacilityID": (
+            f"SAP{rng.integers(1, 999999):06d}"
+            f"@{spec.metadata.county.lower()}.{spec.metadata.state.lower()}.gov"
+        ),
         "State": spec.metadata.state,
         "County": spec.metadata.county,
         "Inc_Muni": spec.metadata.municipality,
@@ -428,13 +457,13 @@ def _make_address_point_record(
     }
 
 
-def _assign_postcode(geometry: Point, spec: TownSpec, rng: np.random.Generator) -> str:
+def _assign_postcode(_geometry: Point, _spec: TownSpec, rng: np.random.Generator) -> str:
     """Assign ZIP code based on location."""
     # Simplified: single ZIP for town
     return f"{rng.integers(10000, 99999):05d}"
 
 
-def _assign_esn(geometry: Point, spec: TownSpec, rng: np.random.Generator) -> str:
+def _assign_esn(_geometry: Point, _spec: TownSpec, rng: np.random.Generator) -> str:
     """Assign ESN (Emergency Service Number) based on location."""
     # Simplified: random ESN 1-999
     return f"{rng.integers(1, 999):03d}"

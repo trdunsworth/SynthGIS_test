@@ -16,20 +16,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 import geopandas as gpd
 from shapely.ops import unary_union
 
 from .config import TownSpec
-from .expansion import TownExpander, ExpansionConfig, ExpansionMode
+from .expansion import TownExpander
 from .seeding import SeedState
-from .versioning import VersionManager, TownVersion, ChangeType
+from .versioning import TownVersion, VersionManager
 
 
 @dataclass(slots=True)
 class TownSnapshot:
     """A snapshot of a town at a specific version."""
+
     version: str
     timestamp: str
     gpkg_path: Path
@@ -37,15 +37,16 @@ class TownSnapshot:
     spec: TownSpec
     area_ha: float
     feature_counts: dict[str, int]
-    changelog_entry: Optional[dict] = None
+    changelog_entry: dict | None = None
 
 
 @dataclass(slots=True)
 class TimeTravelResult:
     """Result of a time-travel query."""
+
     success: bool
-    version: Optional[str] = None
-    snapshot: Optional[TownSnapshot] = None
+    version: str | None = None
+    snapshot: TownSnapshot | None = None
     warnings: list[str] = field(default_factory=list)
 
 
@@ -61,7 +62,7 @@ class TimeTraveler:
     def __init__(
         self,
         town_gpkg: Path,
-        town_dir: Optional[Path] = None,
+        town_dir: Path | None = None,
     ):
         """
         Initialize time traveler.
@@ -104,7 +105,9 @@ class TimeTraveler:
             else:
                 return TimeTravelResult(
                     success=False,
-                    warnings=[f"Tag '{tag}' not found. Available tags: {list(version_obj.tags.keys())}"],
+                    warnings=[
+                        f"Tag '{tag}' not found. Available tags: {list(version_obj.tags.keys())}"
+                    ],
                 )
 
         # Validate version exists in history
@@ -117,8 +120,10 @@ class TimeTraveler:
             if target_version not in versions_in_history:
                 return TimeTravelResult(
                     success=False,
-                    warnings=[f"Version {target_version} not found in changelog. "
-                            f"Available: {versions_in_history}"],
+                    warnings=[
+                        f"Version {target_version} not found in changelog. "
+                        f"Available: {versions_in_history}"
+                    ],
                 )
 
         # Load current town
@@ -161,26 +166,30 @@ class TimeTraveler:
 
         versions = []
         for entry in version_obj.changelog:
-            versions.append({
-                "version": entry.version,
-                "timestamp": entry.timestamp,
-                "change_type": entry.change_type.value,
-                "category": entry.category.value,
-                "description": entry.description,
-                "layer_affected": entry.layer_affected,
-                "feature_count_delta": entry.feature_count_delta,
-            })
+            versions.append(
+                {
+                    "version": entry.version,
+                    "timestamp": entry.timestamp,
+                    "change_type": entry.change_type.value,
+                    "category": entry.category.value,
+                    "description": entry.description,
+                    "layer_affected": entry.layer_affected,
+                    "feature_count_delta": entry.feature_count_delta,
+                }
+            )
 
         # Add current version
-        versions.append({
-            "version": version_obj.version,
-            "timestamp": version_obj.changelog[-1].timestamp if version_obj.changelog else "",
-            "change_type": "current",
-            "category": "current",
-            "description": "Current version",
-            "layer_affected": "all",
-            "feature_count_delta": 0,
-        })
+        versions.append(
+            {
+                "version": version_obj.version,
+                "timestamp": version_obj.changelog[-1].timestamp if version_obj.changelog else "",
+                "change_type": "current",
+                "category": "current",
+                "description": "Current version",
+                "layer_affected": "all",
+                "feature_count_delta": 0,
+            }
+        )
 
         return versions
 
@@ -230,7 +239,9 @@ class TimeTraveler:
             "area_change_ha": snap_b.area_ha - snap_a.area_ha,
             "feature_changes": {
                 layer: snap_b.feature_counts.get(layer, 0) - snap_a.feature_counts.get(layer, 0)
-                for layer in set(list(snap_a.feature_counts.keys()) + list(snap_b.feature_counts.keys()))
+                for layer in set(
+                    list(snap_a.feature_counts.keys()) + list(snap_b.feature_counts.keys())
+                )
             },
         }
 

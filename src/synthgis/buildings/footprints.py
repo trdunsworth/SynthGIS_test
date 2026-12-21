@@ -9,12 +9,11 @@ from __future__ import annotations
 
 import geopandas as gpd
 import numpy as np
-from shapely.geometry import Polygon, Point, box
-from shapely.ops import unary_union
-from shapely import make_valid, set_precision, minimum_rotated_rectangle, affinity
+from shapely import affinity, make_valid, minimum_rotated_rectangle, set_precision
+from shapely.geometry import Polygon, box
 
 from ..config import TownSpec
-from ..seeding import SeedState, make_nguid
+from ..seeding import SeedState
 
 
 class BuildingFootprintGenerator:
@@ -35,10 +34,22 @@ class BuildingFootprintGenerator:
 
         if not buildings:
             return gpd.GeoDataFrame(
-                columns=["geometry", "building_id", "parcel_id", "zone_type", "floors",
-                         "building_type", "mixed_use", "residential_floors",
-                         "commercial_floors", "feature_type", "feature_name", "SiteName"],
-                crs=parcels.crs)
+                columns=[
+                    "geometry",
+                    "building_id",
+                    "parcel_id",
+                    "zone_type",
+                    "floors",
+                    "building_type",
+                    "mixed_use",
+                    "residential_floors",
+                    "commercial_floors",
+                    "feature_type",
+                    "feature_name",
+                    "SiteName",
+                ],
+                crs=parcels.crs,
+            )
 
         gdf = gpd.GeoDataFrame(buildings, crs=parcels.crs)
         gdf["building_area"] = gdf.geometry.area
@@ -75,28 +86,34 @@ class BuildingFootprintGenerator:
 
             # Mixed-use conversion: commercial base + residential above.
             mu = getattr(self.spec, "mixed_use", None)
-            if (zone_type == "commercial" and mu is not None and mu.enabled
-                    and self.rng.random() < mu.share):
+            if (
+                zone_type == "commercial"
+                and mu is not None
+                and mu.enabled
+                and self.rng.random() < mu.share
+            ):
                 mixed = True
                 building_type = "mixed_use"
                 commercial_floors = int(mu.commercial_floors)
                 residential_floors = int(self.rng.choice(mu.residential_floors))
                 floors = commercial_floors + residential_floors
 
-            buildings.append({
-                "geometry": footprint,
-                "building_id": len(buildings),
-                "parcel_id": parcel.get("parcel_id", -1),
-                "zone_type": zone_type,
-                "floors": floors,
-                "building_type": building_type,
-                "mixed_use": mixed,
-                "residential_floors": residential_floors,
-                "commercial_floors": commercial_floors,
-                "feature_type": None,
-                "feature_name": None,
-                "SiteName": None,
-            })
+            buildings.append(
+                {
+                    "geometry": footprint,
+                    "building_id": len(buildings),
+                    "parcel_id": parcel.get("parcel_id", -1),
+                    "zone_type": zone_type,
+                    "floors": floors,
+                    "building_type": building_type,
+                    "mixed_use": mixed,
+                    "residential_floors": residential_floors,
+                    "commercial_floors": commercial_floors,
+                    "feature_type": None,
+                    "feature_name": None,
+                    "SiteName": None,
+                }
+            )
 
         return buildings
 
@@ -118,11 +135,11 @@ class BuildingFootprintGenerator:
 
         # Typical building footprint sizes by zone
         avg_footprint = {
-            "residential": 150,   # ~150 sqm per house
-            "commercial": 500,    # ~500 sqm per building
-            "industrial": 2000,   # ~2000 sqm per building
-            "civic": 1000,        # ~1000 sqm per building
-        }.get(zone_config.zone_type if hasattr(zone_config, 'zone_type') else "residential", 150)
+            "residential": 150,  # ~150 sqm per house
+            "commercial": 500,  # ~500 sqm per building
+            "industrial": 2000,  # ~2000 sqm per building
+            "civic": 1000,  # ~1000 sqm per building
+        }.get(zone_config.zone_type if hasattr(zone_config, "zone_type") else "residential", 150)
 
         max_buildings = max(1, int(parcel_area * target_coverage / avg_footprint))
 
@@ -151,7 +168,9 @@ class BuildingFootprintGenerator:
         ``{apartment: 8, house: 1, ...}`` for a dense urban core);
         otherwise draws uniformly from the zone's default pool.
         """
-        weights = getattr(zone_config, "building_type_weights", None) if zone_config is not None else None
+        weights = (
+            getattr(zone_config, "building_type_weights", None) if zone_config is not None else None
+        )
         if weights:
             types = [t for t, w in weights.items() if w > 0]
             probs = np.array([weights[t] for t in types], dtype=float)
@@ -163,7 +182,7 @@ class BuildingFootprintGenerator:
         self,
         parcel_geom: Polygon,
         zone_config,
-        building_index: int,
+        _building_index: int,
     ) -> Polygon | None:
         """Generate a single building footprint within parcel."""
         # Get buildable area (parcel minus setbacks)
@@ -203,7 +222,7 @@ class BuildingFootprintGenerator:
             "industrial": (500, 10000),
             "civic": (300, 5000),
         }
-        zone_name = getattr(zone_config, 'zone_type', 'residential')
+        zone_name = getattr(zone_config, "zone_type", "residential")
         low, high = ranges.get(zone_name, (80, 300))
         return self.rng.uniform(low, high)
 
@@ -239,8 +258,10 @@ class BuildingFootprintGenerator:
             width = (bounds[2] - bounds[0]) * scale
             height = (bounds[3] - bounds[1]) * scale
             footprint = box(
-                centroid.x - width/2, centroid.y - height/2,
-                centroid.x + width/2, centroid.y + height/2
+                centroid.x - width / 2,
+                centroid.y - height / 2,
+                centroid.x + width / 2,
+                centroid.y + height / 2,
             )
             footprint = footprint.intersection(buildable)
 

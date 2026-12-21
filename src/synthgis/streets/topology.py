@@ -10,19 +10,19 @@ Ensures NENA-compliant topology:
 
 from __future__ import annotations
 
+import contextlib
+
 import geopandas as gpd
 import momepy
-import numpy as np
-from shapely.geometry import LineString, Point, MultiPoint
-from shapely import make_valid, set_precision, get_precision
-
-from ..seeding import SeedState
+import networkx as nx
+from shapely import make_valid, set_precision
+from shapely.geometry import MultiPoint, Point
 
 
 def clean_topology(
     streets: gpd.GeoDataFrame,
     precision: float = 0.01,
-    snap_threshold: float = 0.5,
+    _snap_threshold: float = 0.5,
 ) -> gpd.GeoDataFrame:
     """
     Clean street network topology: node every intersection.
@@ -51,15 +51,15 @@ def clean_topology(
 
     # Ensure valid geometries and consistent precision
     streets = streets.copy()
-    
+
     # Ensure CRS is set
     if streets.crs is None:
         streets.set_crs(epsg=3857, inplace=True)
-    
+
     # Ensure geometry column is active
     if streets.geometry.name != "geometry":
         streets = streets.set_geometry("geometry")
-    
+
     # Ensure valid geometries and consistent precision
     try:
         streets.geometry = streets.geometry.apply(lambda g: make_valid(set_precision(g, precision)))
@@ -99,8 +99,7 @@ def clean_topology(
             head, _, tail = sample.rpartition(":")
             domain = head.split("gid:", 1)[-1]
             layer = tail.rsplit("-", 1)[0]
-            cleaned["NGUID"] = [make_nguid(domain, layer, i + 1)
-                                for i in range(len(cleaned))]
+            cleaned["NGUID"] = [make_nguid(domain, layer, i + 1) for i in range(len(cleaned))]
 
     return cleaned
 
@@ -118,19 +117,19 @@ def split_at_intersections(
         return streets
 
     streets = streets.copy().reset_index(drop=True)
-    
+
     # Ensure CRS is set
     if streets.crs is None:
         streets.set_crs(epsg=3857, inplace=True)
-    
+
     # Ensure geometry column is active
     if streets.geometry.name != "geometry":
         streets = streets.set_geometry("geometry")
-    
+
     # Ensure geometry column is valid
     if "geometry" not in streets.columns:
         raise ValueError("No geometry column found in streets GeoDataFrame")
-    
+
     try:
         streets.geometry = streets.geometry.apply(lambda g: set_precision(g, precision))
     except Exception:
@@ -173,6 +172,7 @@ def split_at_intersections(
 
     # Split each line at intersection points
     from shapely.ops import split
+
     intersection_points = [Point(x, y) for x, y in intersections]
     multi_points = MultiPoint(intersection_points)  # split expects a single geometry
 
@@ -195,20 +195,17 @@ def split_at_intersections(
     # Ensure geometry column is active
     if result.geometry.name != "geometry":
         result = result.set_geometry("geometry")
-    
+
     # Ensure CRS is set
     if result.crs is None:
         result.set_crs(streets.crs, inplace=True)
-    
+
     try:
         result.geometry = result.geometry.apply(lambda g: make_valid(set_precision(g, precision)))
     except Exception:
         # Fallback: try without precision setting
-        try:
+        with contextlib.suppress(Exception):
             result.geometry = result.geometry.apply(lambda g: make_valid(g))
-        except Exception:
-            # Last resort: return as-is
-            pass
 
     return result.reset_index(drop=True)
 
@@ -223,7 +220,7 @@ def _manual_split_at_intersections(
 
 def snap_endpoints(
     streets: gpd.GeoDataFrame,
-    threshold: float = 0.5,
+    _threshold: float = 0.5,
 ) -> gpd.GeoDataFrame:
     """
     Snap line endpoints within threshold distance.
@@ -234,7 +231,6 @@ def snap_endpoints(
         return streets
 
     streets = streets.copy()
-    tree = streets.sindex
 
     # Build mapping of nearby endpoints
     endpoint_map = {}  # (x,y) -> list of (idx, 'start'|'end')
@@ -245,7 +241,9 @@ def snap_endpoints(
             continue
         start = Point(geom.coords[0])
         end = Point(geom.coords[-1])
-        endpoint_map[(start.x, start.y)] = endpoint_map.get((start.x, start.y), []) + [(idx, "start")]
+        endpoint_map[(start.x, start.y)] = endpoint_map.get((start.x, start.y), []) + [
+            (idx, "start")
+        ]
         endpoint_map[(end.x, end.y)] = endpoint_map.get((end.x, end.y), []) + [(idx, "end")]
 
     # Find clusters within threshold
@@ -301,10 +299,9 @@ def validate_street_topology(streets: gpd.GeoDataFrame) -> dict[str, any]:
     # Self-intersections (check each line)
     for _, row in streets.iterrows():
         geom = row.geometry
-        if geom.geom_type == "LineString":
+        if geom.geom_type == "LineString" and not geom.is_simple:
             # A valid LineString should not self-intersect
-            if not geom.is_simple:
-                results["self_intersections"] += 1
+            results["self_intersections"] += 1
 
     # Overlaps (simplified check)
     tree = streets.sindex
@@ -321,6 +318,3 @@ def validate_street_topology(streets: gpd.GeoDataFrame) -> dict[str, any]:
     results["overlaps"] = overlap_count
 
     return results
-
-
-import networkx as nx

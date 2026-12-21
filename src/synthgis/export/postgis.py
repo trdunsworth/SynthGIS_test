@@ -7,15 +7,17 @@ using the NENA QC SQL checks.
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 import geopandas as gpd
 from geoalchemy2 import Geometry, WKTElement
-from sqlalchemy import create_engine, text, MetaData, Table, Column, Integer, String, DateTime, inspect
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import (
+    create_engine,
+    text,
+)
 
 from ..config import TownSpec
-
 
 # NENA table names (matching QC SQL)
 NENA_TABLES = {
@@ -44,7 +46,9 @@ class PostGISLoader:
         self.spec = spec
         self.engine = create_engine(connection_string)
 
-    def load_all(self, layers: dict[str, gpd.GeoDataFrame], if_exists: str = "replace") -> dict[str, int]:
+    def load_all(
+        self, layers: dict[str, gpd.GeoDataFrame], if_exists: str = "replace"
+    ) -> dict[str, int]:
         """
         Load all layers to PostGIS.
 
@@ -95,9 +99,7 @@ class PostGISLoader:
         # Prepare data for insertion
         # Convert geometry to WKTElement
         gdf_wgs84 = gdf_wgs84.copy()
-        gdf_wgs84["geom"] = gdf_wgs84.geometry.apply(
-            lambda geom: WKTElement(geom.wkt, srid=4326)
-        )
+        gdf_wgs84["geom"] = gdf_wgs84.geometry.apply(lambda geom: WKTElement(geom.wkt, srid=4326))
 
         # Drop the original geometry column
         gdf_wgs84 = gdf_wgs84.drop(columns=["geometry"])
@@ -115,18 +117,19 @@ class PostGISLoader:
 
     def _create_indexes(self, conn) -> None:
         """Create spatial indexes on all loaded tables."""
-        for layer_name, table_name in NENA_TABLES.items():
-            try:
-                conn.execute(text(f"""
+        for _layer_name, table_name in NENA_TABLES.items():
+            with contextlib.suppress(Exception):
+                conn.execute(
+                    text(f"""
                     CREATE INDEX IF NOT EXISTS idx_{table_name}_geom
                     ON {table_name} USING GIST (geom);
-                """))
-            except Exception:
-                pass  # Table might not exist
+                """)
+                )
 
     def run_qc_checks(self, checks: list[str] | None = None) -> dict[str, list[dict[str, Any]]]:
         """Run NENA QC checks on loaded data."""
-        from ..validation.qc_sql import QC_CHECKS, run_qc_checks
+        from ..validation.qc_sql import run_qc_checks
+
         return run_qc_checks(self.connection_string, checks)
 
     def close(self) -> None:

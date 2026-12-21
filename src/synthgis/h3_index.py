@@ -8,14 +8,10 @@ and regional assembly. Integrates the h3 library (v4 API).
 
 from __future__ import annotations
 
-from typing import Optional
-
 import geopandas as gpd
 import h3
 import numpy as np
-import pandas as pd
 from shapely.geometry import Point, Polygon, box
-from shapely.ops import unary_union
 
 
 class H3Indexer:
@@ -84,9 +80,7 @@ class H3Indexer:
             GeoDataFrame with 'h3_index' column and Polygon geometries.
         """
         polygons = [self.cell_to_polygon(h) for h in h3_indices]
-        return gpd.GeoDataFrame(
-            {"h3_index": h3_indices, "geometry": polygons}, crs=crs
-        )
+        return gpd.GeoDataFrame({"h3_index": h3_indices, "geometry": polygons}, crs=crs)
 
     def point_to_cell(self, point: Point) -> str:
         """
@@ -129,7 +123,7 @@ class H3Indexer:
     def isochrone_to_h3(
         self,
         reachable_nodes: list[tuple[float, float]],
-        origin_cell: Optional[str] = None,
+        origin_cell: str | None = None,
     ) -> gpd.GeoDataFrame:
         """
         Aggregate network isochrone reachable nodes into H3 cells.
@@ -154,9 +148,7 @@ class H3Indexer:
 
         return self.cells_to_geodataframe(cell_list)
 
-    def zones_to_h3(
-        self, zones: gpd.GeoDataFrame, crs: str = "EPSG:4326"
-    ) -> gpd.GeoDataFrame:
+    def zones_to_h3(self, zones: gpd.GeoDataFrame, crs: str = "EPSG:4326") -> gpd.GeoDataFrame:
         """
         Convert service zone polygons to H3 cells for SynthCCD dispatch.
 
@@ -186,13 +178,9 @@ class H3Indexer:
                 records.append({"h3_index": cell, "zone_id": zone_id})
 
         if not records:
-            return gpd.GeoDataFrame(
-                columns=["h3_index", "zone_id", "geometry"], crs=crs
-            )
+            return gpd.GeoDataFrame(columns=["h3_index", "zone_id", "geometry"], crs=crs)
 
-        cells_gdf = self.cells_to_geodataframe(
-            [r["h3_index"] for r in records], crs=crs
-        )
+        cells_gdf = self.cells_to_geodataframe([r["h3_index"] for r in records], crs=crs)
         cells_gdf["zone_id"] = [r["zone_id"] for r in records]
         return cells_gdf
 
@@ -320,9 +308,7 @@ class H3Indexer:
 
         # Assign each point to an H3 cell
         points_wgs84 = points_wgs84.copy()
-        points_wgs84["h3_index"] = [
-            self.point_to_cell(pt) for pt in points_wgs84.geometry
-        ]
+        points_wgs84["h3_index"] = [self.point_to_cell(pt) for pt in points_wgs84.geometry]
 
         # Get unique cells and polyfill target zones
         unique_cells = points_wgs84["h3_index"].unique()
@@ -331,8 +317,7 @@ class H3Indexer:
             cell_polys[cell] = self.cell_to_polygon(cell)
 
         cells_gdf = gpd.GeoDataFrame(
-            {"h3_index": list(cell_polys.keys()),
-             "geometry": list(cell_polys.values())},
+            {"h3_index": list(cell_polys.keys()), "geometry": list(cell_polys.values())},
             crs="EPSG:4326",
         )
 
@@ -384,9 +369,11 @@ class H3Indexer:
             GeoDataFrame with 'h3_index', 'zone_id', 'station_id',
             'service', and geometry columns.
         """
-        service_stations = stations[
-            stations.get("service", stations.get("ServiceType", "")) == service
-        ] if "service" in stations.columns or "ServiceType" in stations.columns else stations
+        service_stations = (
+            stations[stations.get("service", stations.get("ServiceType", "")) == service]
+            if "service" in stations.columns or "ServiceType" in stations.columns
+            else stations
+        )
 
         if len(zones) == 0:
             return gpd.GeoDataFrame(
@@ -410,9 +397,7 @@ class H3Indexer:
             else:
                 stations_wgs84 = service_stations
 
-            station_coords = np.array([
-                [pt.x, pt.y] for pt in stations_wgs84.geometry
-            ])
+            station_coords = np.array([[pt.x, pt.y] for pt in stations_wgs84.geometry])
             station_ids = stations_wgs84.index.astype(str).tolist()
 
             records = []
@@ -420,27 +405,31 @@ class H3Indexer:
                 centroid = cell.geometry.centroid
                 # Find nearest station
                 dists = np.sqrt(
-                    (station_coords[:, 0] - centroid.x) ** 2 +
-                    (station_coords[:, 1] - centroid.y) ** 2
+                    (station_coords[:, 0] - centroid.x) ** 2
+                    + (station_coords[:, 1] - centroid.y) ** 2
                 )
                 nearest_idx = int(np.argmin(dists))
-                records.append({
-                    "h3_index": cell["h3_index"],
-                    "zone_id": cell["zone_id"],
-                    "station_id": station_ids[nearest_idx],
-                    "service": service,
-                    "geometry": cell.geometry,
-                })
+                records.append(
+                    {
+                        "h3_index": cell["h3_index"],
+                        "zone_id": cell["zone_id"],
+                        "station_id": station_ids[nearest_idx],
+                        "service": service,
+                        "geometry": cell.geometry,
+                    }
+                )
         else:
             records = []
             for _, cell in zone_cells.iterrows():
-                records.append({
-                    "h3_index": cell["h3_index"],
-                    "zone_id": cell["zone_id"],
-                    "station_id": None,
-                    "service": service,
-                    "geometry": cell.geometry,
-                })
+                records.append(
+                    {
+                        "h3_index": cell["h3_index"],
+                        "zone_id": cell["zone_id"],
+                        "station_id": None,
+                        "service": service,
+                        "geometry": cell.geometry,
+                    }
+                )
 
         result = gpd.GeoDataFrame(records, crs="EPSG:4326")
         if crs != "EPSG:4326":

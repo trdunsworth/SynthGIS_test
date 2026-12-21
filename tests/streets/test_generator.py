@@ -11,61 +11,101 @@ import geopandas as gpd
 import pytest
 
 from synthgis.config import (
-    AddressingConfig, AddressingScheme, CRSConfig, ExtentConfig,
-    MetadataConfig, OperationalConfig, OutputConfig,
-    RoadClass, StreetHierarchyConfig, StreetHierarchyLevelConfig,
-    TownSpec, ZoningConfig, ZoningTypeConfig,
+    AddressingConfig,
+    AddressingScheme,
+    CRSConfig,
+    ExtentConfig,
+    MetadataConfig,
+    RoadClass,
+    StreetHierarchyConfig,
+    StreetHierarchyLevelConfig,
+    TownSpec,
+    ZoningConfig,
+    ZoningTypeConfig,
 )
 from synthgis.seeding import SeedState
 from synthgis.streets.generator import StreetNetwork, StreetNetworkGenerator
 
-
 # ─── Fixtures ───────────────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def generator_spec():
     return TownSpec(
         metadata=MetadataConfig(
-            name="GenTown", state="GT", county="Test County",
-            municipality="Genville", nguid_domain="gentest.local",
+            name="GenTown",
+            state="GT",
+            county="Test County",
+            municipality="Genville",
+            nguid_domain="gentest.local",
         ),
         crs=CRSConfig(),
         extent=ExtentConfig(minx=0, maxx=2000, miny=0, maxy=2000),
         street_hierarchy=StreetHierarchyConfig(
             arterial=StreetHierarchyLevelConfig(
-                target_length_km=5, spacing_m=500, road_class=RoadClass.STATE_HIGHWAY, speed_mph=45,
+                target_length_km=5,
+                spacing_m=500,
+                road_class=RoadClass.STATE_HIGHWAY,
+                speed_mph=45,
             ),
             collector=StreetHierarchyLevelConfig(
-                target_length_km=10, spacing_m=200, road_class=RoadClass.COUNTY, speed_mph=35,
+                target_length_km=10,
+                spacing_m=200,
+                road_class=RoadClass.COUNTY,
+                speed_mph=35,
             ),
             local=StreetHierarchyLevelConfig(
-                target_length_km=25, spacing_m=100, road_class=RoadClass.LOCAL, speed_mph=25,
+                target_length_km=25,
+                spacing_m=100,
+                road_class=RoadClass.LOCAL,
+                speed_mph=25,
             ),
             cul_de_sac=StreetHierarchyLevelConfig(
-                target_length_km=2, spacing_m=50, road_class=RoadClass.LOCAL, speed_mph=15,
+                target_length_km=2,
+                spacing_m=50,
+                road_class=RoadClass.LOCAL,
+                speed_mph=15,
             ),
         ),
         zoning=ZoningConfig(
             residential=ZoningTypeConfig(
-                proportion=0.7, min_parcel_sqm=400, max_parcel_sqm=2000,
-                setback_m=6, building_coverage=0.35, floors=[1, 2],
+                proportion=0.7,
+                min_parcel_sqm=400,
+                max_parcel_sqm=2000,
+                setback_m=6,
+                building_coverage=0.35,
+                floors=[1, 2],
             ),
             commercial=ZoningTypeConfig(
-                proportion=0.2, min_parcel_sqm=1000, max_parcel_sqm=10000,
-                setback_m=10, building_coverage=0.5, floors=[1, 3],
+                proportion=0.2,
+                min_parcel_sqm=1000,
+                max_parcel_sqm=10000,
+                setback_m=10,
+                building_coverage=0.5,
+                floors=[1, 3],
             ),
             industrial=ZoningTypeConfig(
-                proportion=0.05, min_parcel_sqm=5000, max_parcel_sqm=50000,
-                setback_m=15, building_coverage=0.6, floors=[1, 2],
+                proportion=0.05,
+                min_parcel_sqm=5000,
+                max_parcel_sqm=50000,
+                setback_m=15,
+                building_coverage=0.6,
+                floors=[1, 2],
             ),
             civic=ZoningTypeConfig(
-                proportion=0.05, min_parcel_sqm=2000, max_parcel_sqm=20000,
-                setback_m=10, building_coverage=0.4, floors=[1, 3],
+                proportion=0.05,
+                min_parcel_sqm=2000,
+                max_parcel_sqm=20000,
+                setback_m=10,
+                building_coverage=0.4,
+                floors=[1, 3],
             ),
         ),
         addressing=AddressingConfig(
-            scheme=AddressingScheme.GRID_QUADRANT, quadrant_origin="center",
-            base_interval=100, parity="even_odd",
+            scheme=AddressingScheme.GRID_QUADRANT,
+            quadrant_origin="center",
+            base_interval=100,
+            parity="even_odd",
         ),
         seed=42,
     )
@@ -77,6 +117,7 @@ def street_generator(generator_spec):
 
 
 # ─── StreetNetwork dataclass tests ──────────────────────────────────────────
+
 
 def test_street_network_dataclass_fields():
     """StreetNetwork should have all expected fields."""
@@ -90,6 +131,7 @@ def test_street_network_dataclass_fields():
 
 # ─── StreetNetworkGenerator tests ───────────────────────────────────────────
 
+
 def test_generator_init(generator_spec):
     gen = StreetNetworkGenerator(generator_spec, SeedState.from_master(42))
     assert gen.spec is generator_spec
@@ -97,7 +139,7 @@ def test_generator_init(generator_spec):
     assert gen.extent is generator_spec.extent
 
 
-def test_generate_returns_street_network(street_generator, generator_spec):
+def test_generate_returns_street_network(street_generator, _generator_spec):
     network = street_generator.generate()
     assert isinstance(network, StreetNetwork)
     assert isinstance(network.arterials, gpd.GeoDataFrame)
@@ -137,11 +179,13 @@ def test_generate_address_ranges_valid_direction(street_generator):
     network = street_generator.generate()
     for _, row in network.combined.iterrows():
         if row["FromAddr_L"] is not None and row["ToAddr_L"] is not None:
-            assert row["FromAddr_L"] <= row["ToAddr_L"], \
+            assert row["FromAddr_L"] <= row["ToAddr_L"], (
                 f"Left range reversed: {row['FromAddr_L']} > {row['ToAddr_L']}"
+            )
         if row["FromAddr_R"] is not None and row["ToAddr_R"] is not None:
-            assert row["FromAddr_R"] <= row["ToAddr_R"], \
+            assert row["FromAddr_R"] <= row["ToAddr_R"], (
                 f"Right range reversed: {row['FromAddr_R']} > {row['ToAddr_R']}"
+            )
 
 
 def test_generate_all_geometries_valid(street_generator):
@@ -162,5 +206,6 @@ def test_generate_different_seeds_different_output(generator_spec):
     n1 = StreetNetworkGenerator(generator_spec, SeedState.from_master(1)).generate()
     n2 = StreetNetworkGenerator(generator_spec, SeedState.from_master(2)).generate()
     # At least the arterial count or names should differ
-    assert len(n1.arterials) != len(n2.arterials) or \
-        list(n1.arterials["St_Name"]) != list(n2.arterials["St_Name"])
+    assert len(n1.arterials) != len(n2.arterials) or list(n1.arterials["St_Name"]) != list(
+        n2.arterials["St_Name"]
+    )

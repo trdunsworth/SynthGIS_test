@@ -9,20 +9,19 @@ styling elements (graticules, scale bars, north arrows).
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
 
-import geopandas as gpd
-import matplotlib.pyplot as plt
 import cartopy.crs as ccrs
 import cartopy.feature as cfeature
-from cartopy.mpl.gridliner import LONGITUDE_FORMATTER, LATITUDE_FORMATTER
+import geopandas as gpd
+import matplotlib.pyplot as plt
+from cartopy.mpl.gridliner import LATITUDE_FORMATTER, LONGITUDE_FORMATTER
 
 
 def plot_town(
     gpkg_path: str | Path,
     output_png: str | Path,
-    projection: Optional[ccrs.Projection] = None,
-    layers: Optional[list[str]] = None,
+    projection: ccrs.Projection | None = None,
+    layers: list[str] | None = None,
     figsize: tuple[int, int] = (12, 10),
     dpi: int = 300,
 ) -> None:
@@ -62,10 +61,7 @@ def plot_town(
         if first_gdf.crs is not None:
             try:
                 epsg = first_gdf.crs.to_epsg()
-                if epsg:
-                    projection = ccrs.epsg(epsg)
-                else:
-                    projection = ccrs.PlateCarree()
+                projection = ccrs.epsg(epsg) if epsg else ccrs.PlateCarree()
             except Exception:
                 projection = ccrs.PlateCarree()
         else:
@@ -135,7 +131,9 @@ def plot_town(
     plt.close(fig)
 
 
-def _add_scale_bar(ax, projection: ccrs.Projection, location: tuple[float, float] = (0.1, 0.05)) -> None:
+def _add_scale_bar(
+    ax, _projection: ccrs.Projection, location: tuple[float, float] = (0.1, 0.05)
+) -> None:
     """
     Add a simple scale bar to the map.
 
@@ -147,7 +145,6 @@ def _add_scale_bar(ax, projection: ccrs.Projection, location: tuple[float, float
     # This is a simplified scale bar; production use should compute
     # based on the actual projection and map extent
     from matplotlib.patches import Rectangle
-    from matplotlib.lines import Line2D
 
     # Get axis bounds in data coordinates
     x0, x1 = ax.get_xlim()
@@ -195,10 +192,9 @@ def _add_north_arrow(
         location: (x, y) position in axis fraction coordinates.
         size: Size of the arrow as a fraction of axis height.
     """
-    from matplotlib.patches import FancyArrowPatch
 
     x, y = location
-    arrow_length = size * 100  # Convert to points-ish
+    size * 100  # Convert to points-ish
 
     ax.annotate(
         "N",
@@ -210,19 +206,19 @@ def _add_north_arrow(
         va="center",
         fontsize=14,
         fontweight="bold",
-        arrowprops=dict(
-            arrowstyle="-|>",
-            mutation_scale=20 * size * 10,
-            color="black",
-            lw=2,
-        ),
+        arrowprops={
+            "arrowstyle": "-|>",
+            "mutation_scale": 20 * size * 10,
+            "color": "black",
+            "lw": 2,
+        },
     )
 
 
 def create_multi_panel_map(
     gpkg_path: str | Path,
     output_png: str | Path,
-    layer_panels: Optional[dict[str, str]] = None,
+    layer_panels: dict[str, str] | None = None,
     figsize: tuple[int, int] = (16, 12),
     dpi: int = 300,
 ) -> None:

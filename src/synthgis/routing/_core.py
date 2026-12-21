@@ -14,21 +14,21 @@ Supports:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
-from typing import Literal, Optional, Callable
+from enum import StrEnum
 
+import geopandas as gpd
 import networkx as nx
 import numpy as np
-from shapely.geometry import LineString, Point
-from shapely import make_valid
+from shapely.geometry import Point
 
 from ..config import TownSpec
 from ..seeding import SeedState
 from ..streets.generator import StreetNetwork
 
 
-class TravelMode(str, Enum):
+class TravelMode(StrEnum):
     """Supported travel modes for multimodal routing."""
+
     VEHICLE = "vehicle"
     PEDESTRIAN = "pedestrian"
     BICYCLE = "bicycle"
@@ -38,6 +38,7 @@ class TravelMode(str, Enum):
 @dataclass(slots=True)
 class TravelProfile:
     """Travel mode profile with speed and accessibility settings."""
+
     mode: TravelMode
     max_speed_mph: float
     default_speed_mph: float
@@ -57,7 +58,15 @@ DEFAULT_PROFILES = {
         max_speed_mph=75,
         default_speed_mph=25,
         speed_factor=1.0,
-        allowed_road_classes=["PRIMARY", "SECONDARY", "LOCAL", "PRIVATE", "RAMP", "SERVICE", "ALLEY"],
+        allowed_road_classes=[
+            "PRIMARY",
+            "SECONDARY",
+            "LOCAL",
+            "PRIVATE",
+            "RAMP",
+            "SERVICE",
+            "ALLEY",
+        ],
         forbidden_road_classes=["WALKWAY", "TRAIL", "PARKING_LOT"],
         turn_penalty_multiplier=1.0,
     ),
@@ -76,7 +85,16 @@ DEFAULT_PROFILES = {
         max_speed_mph=20,
         default_speed_mph=12,
         speed_factor=0.5,
-        allowed_road_classes=["PRIMARY", "SECONDARY", "LOCAL", "SERVICE", "RAMP", "PRIVATE", "ALLEY", "TRAIL"],
+        allowed_road_classes=[
+            "PRIMARY",
+            "SECONDARY",
+            "LOCAL",
+            "SERVICE",
+            "RAMP",
+            "PRIVATE",
+            "ALLEY",
+            "TRAIL",
+        ],
         forbidden_road_classes=["INTERSTATE", "FREEWAY"],
         turn_penalty_multiplier=0.5,
         bike_lane_preference=1.5,
@@ -86,7 +104,15 @@ DEFAULT_PROFILES = {
         max_speed_mph=70,
         default_speed_mph=35,
         speed_factor=1.5,  # Emergency vehicles exceed posted
-        allowed_road_classes=["PRIMARY", "SECONDARY", "LOCAL", "PRIVATE", "RAMP", "SERVICE", "ALLEY"],
+        allowed_road_classes=[
+            "PRIMARY",
+            "SECONDARY",
+            "LOCAL",
+            "PRIVATE",
+            "RAMP",
+            "SERVICE",
+            "ALLEY",
+        ],
         forbidden_road_classes=["WALKWAY", "TRAIL", "PARKING_LOT"],
         turn_penalty_multiplier=0.5,  # Less penalty for emergency
         can_use_oneway_reverse=True,  # Can go against one-way with sirens
@@ -96,28 +122,28 @@ DEFAULT_PROFILES = {
 
 def build_routing_graph(
     street_network: StreetNetwork,
-    spec: TownSpec,
-    seed_state: SeedState,
-    profiles: Optional[dict[TravelMode, TravelProfile]] = None,
+    _spec: TownSpec,
+    _seed_state: SeedState,
+    profiles: dict[TravelMode, TravelProfile] | None = None,
 ) -> nx.MultiDiGraph:
     """
     Build directed routing graph from street network.
 
     Adds travel-time weights based on speed limit, road class,
     one-way restrictions, and turn penalties.
-    
+
     Args:
         street_network: StreetNetwork with combined streets and primal graph
         spec: TownSpec with street hierarchy and speed limits
         seed_state: SeedState for reproducible generation
         profiles: Optional dict of TravelMode -> TravelProfile for multimodal support
-        
+
     Returns:
         Directed multigraph with travel-time weights per mode
     """
     if profiles is None:
         profiles = DEFAULT_PROFILES
-    
+
     # Start with primal graph (intersections = nodes, segments = edges)
     graph = street_network.graph.copy()
 
@@ -147,9 +173,9 @@ def build_routing_graph(
         one_way = data.get("OneWay", "B")
         lanes = data.get("Lanes", 2)
         surface = data.get("Surface", "PAVED")
-        
+
         # Road segment geometry
-        geometry = data.get("geometry")
+        data.get("geometry")
 
         # Add directed edges per travel mode
         for mode, profile in profiles.items():
@@ -163,7 +189,7 @@ def build_routing_graph(
             effective_speed_mph = min(speed_mph * profile.speed_factor, profile.max_speed_mph)
             if effective_speed_mph < 0.1:
                 effective_speed_mph = profile.default_speed_mph * profile.speed_factor
-            
+
             speed_ms = effective_speed_mph * 0.44704
             travel_time = length / max(speed_ms, 0.1)
 
@@ -172,25 +198,29 @@ def build_routing_graph(
 
             # Edge attributes per mode
             edge_attrs = {
-                f"length": length,
+                "length": length,
                 f"travel_time_{mode.value}": travel_time,
                 f"speed_mph_{mode.value}": effective_speed_mph,
-                f"road_class": road_class,
-                f"lanes": lanes,
-                f"one_way": one_way,
-                f"surface": surface,
+                "road_class": road_class,
+                "lanes": lanes,
+                "one_way": one_way,
+                "surface": surface,
                 f"turn_penalty_{mode.value}": base_turn_penalty,
-                f"mode": mode.value,
+                "mode": mode.value,
             }
 
             # Determine directionality based on one-way and mode
             # For emergency, can go against one-way
-            can_go_forward = (one_way in ["B", "FT"]) or (profile.can_use_oneway_reverse and one_way == "TF")
-            can_go_reverse = (one_way in ["B", "TF"]) or (profile.can_use_oneway_reverse and one_way == "FT")
+            can_go_forward = (one_way in ["B", "FT"]) or (
+                profile.can_use_oneway_reverse and one_way == "TF"
+            )
+            can_go_reverse = (one_way in ["B", "TF"]) or (
+                profile.can_use_oneway_reverse and one_way == "FT"
+            )
 
             # Add edges with mode-specific key
             mode_key = f"{key}_{mode.value}"
-            
+
             if can_go_forward:
                 digraph.add_edge(u, v, key=mode_key, **edge_attrs)
             if can_go_reverse:
@@ -205,7 +235,7 @@ def build_routing_graph(
 def _add_turn_penalties(graph: nx.MultiDiGraph, profiles: dict[TravelMode, TravelProfile]) -> None:
     """
     Add turn penalty costs to edges based on angle change and travel mode.
-    
+
     Implements proper turn restriction modeling:
     - Calculates angle between incoming and outgoing edges
     - Applies mode-specific penalties
@@ -221,23 +251,23 @@ def _add_turn_penalties(graph: nx.MultiDiGraph, profiles: dict[TravelMode, Trave
 
         # Precompute incoming vectors
         in_vectors = {}
-        for u, _, in_key, in_data in in_edges:
+        for u, _, in_key, _in_data in in_edges:
             if u == node:
                 continue
             v1 = (node[0] - u[0], node[1] - u[1])
             norm1 = np.hypot(v1[0], v1[1])
             if norm1 > 0:
-                in_vectors[(u, in_key)] = (v1[0]/norm1, v1[1]/norm1)
-        
+                in_vectors[(u, in_key)] = (v1[0] / norm1, v1[1] / norm1)
+
         # Precompute outgoing vectors
         out_vectors = {}
-        for _, w, out_key, out_data in out_edges:
+        for _, w, out_key, _out_data in out_edges:
             if w == node:
                 continue
             v2 = (w[0] - node[0], w[1] - node[1])
             norm2 = np.hypot(v2[0], v2[1])
             if norm2 > 0:
-                out_vectors[(w, out_key)] = (v2[0]/norm2, v2[1]/norm2)
+                out_vectors[(w, out_key)] = (v2[0] / norm2, v2[1] / norm2)
 
         # Calculate penalties for each turn
         for (u, in_key), v1_unit in in_vectors.items():
@@ -262,10 +292,6 @@ def _add_turn_penalties(graph: nx.MultiDiGraph, profiles: dict[TravelMode, Trave
 
                 # Apply mode-specific multiplier
                 for mode, profile in profiles.items():
-                    mode_key = f"_{mode.value}"
-                    in_edge_key = f"{u}_{node}_{in_key}{mode_key}"
-                    out_edge_key = f"{node}_{w}_{out_key}{mode_key}"
-                    
                     # Find the actual edge keys in the graph
                     # Since we use mode_key as the key, we need to match
                     for _, _, edge_key, edge_data in graph.in_edges(node, keys=True, data=True):
@@ -274,14 +300,14 @@ def _add_turn_penalties(graph: nx.MultiDiGraph, profiles: dict[TravelMode, Trave
                             break
                     else:
                         in_actual_key = None
-                    
+
                     for _, _, edge_key, edge_data in graph.out_edges(node, keys=True, data=True):
                         if edge_key == out_key and edge_data.get("mode") == mode.value:
                             out_actual_key = edge_key
                             break
                     else:
                         out_actual_key = None
-                    
+
                     if in_actual_key and out_actual_key:
                         penalty = base_penalty * profile.turn_penalty_multiplier
                         # Store on the out-edge (applied when traversing u->node->w)
@@ -293,7 +319,7 @@ def _add_turn_penalties(graph: nx.MultiDiGraph, profiles: dict[TravelMode, Trave
 
     # For edges not involved in turns (dead-ends, etc.), ensure they have a turn penalty
     for mode, profile in profiles.items():
-        for u, v, key, data in graph.edges(keys=True, data=True):
+        for _u, _v, _key, data in graph.edges(keys=True, data=True):
             if data.get("mode") == mode.value:
                 penalty_key = f"turn_penalty_{mode.value}"
                 if penalty_key not in data:
@@ -305,7 +331,7 @@ def shortest_path(
     origin: Point,
     destination: Point,
     weight: str = "travel_time_vehicle",
-    mode: TravelMode = TravelMode.VEHICLE,
+    _mode: TravelMode = TravelMode.VEHICLE,
     max_snap_distance: float | None = None,
 ) -> tuple[list[tuple[float, float]], float] | None:
     """
@@ -316,7 +342,7 @@ def shortest_path(
     million units away to the nearest node would fabricate a route).
     ``max_snap_distance`` is in CRS units; when None it defaults to 5% of
     the graph's bounding-box diagonal.
-    
+
     Args:
         graph: Routing graph with multimodal edges
         origin: Origin point
@@ -324,7 +350,7 @@ def shortest_path(
         weight: Edge weight attribute to use (e.g., "travel_time_vehicle")
         mode: Travel mode for pathfinding
         max_snap_distance: Maximum snap distance in CRS units
-        
+
     Returns:
         (path_coords, total_cost) or None if no path
     """
@@ -350,9 +376,10 @@ def shortest_path(
 
         # Convert to coordinates
         coords = list(path)
-        return coords, cost
     except nx.NetworkXNoPath:
         return None
+    else:
+        return coords, cost
 
 
 def _nearest_node(graph: nx.MultiDiGraph, point: Point) -> tuple[float, float] | None:
@@ -377,20 +404,20 @@ def drive_time_isochrone(
     origin: Point,
     max_time_seconds: float,
     weight: str = "travel_time_vehicle",
-    mode: TravelMode = TravelMode.VEHICLE,
+    _mode: TravelMode = TravelMode.VEHICLE,
 ) -> list[tuple[float, float]]:
     """
     Compute drive-time isochrone (reachable nodes within time).
 
     Returns list of node coordinates within time threshold.
-    
+
     Args:
         graph: Routing graph with multimodal edges
         origin: Origin point
         max_time_seconds: Maximum travel time
         weight: Edge weight attribute
         mode: Travel mode for isochrone
-        
+
     Returns:
         List of node coordinates within time threshold
     """
@@ -399,7 +426,9 @@ def drive_time_isochrone(
         return []
 
     # Use Dijkstra to find all nodes within time
-    lengths = nx.single_source_dijkstra_path_length(graph, origin_node, cutoff=max_time_seconds, weight=weight)
+    lengths = nx.single_source_dijkstra_path_length(
+        graph, origin_node, cutoff=max_time_seconds, weight=weight
+    )
 
     return list(lengths.keys())
 
@@ -425,7 +454,10 @@ def export_pgrouting_sql(
 
     lines = []
     lines.append("-- pgRouting export for SynthGIS")
-    lines.append(f"-- Generated: {spec.metadata.generation_date if hasattr(spec.metadata, 'generation_date') else '2026-01-01'}")
+    gen_date = (
+        spec.metadata.generation_date if hasattr(spec.metadata, "generation_date") else "2026-01-01"
+    )
+    lines.append(f"-- Generated: {gen_date}")
     lines.append(f"-- CRS: {projected} (SRID {srid})")
     lines.append("")
     lines.append("-- Vertices table")
@@ -458,13 +490,16 @@ def export_pgrouting_sql(
     # Insert vertices
     for node, nid in node_to_id.items():
         x, y = node
-        lines.append(f"INSERT INTO routing_vertices (id, geom, x, y) VALUES ({nid}, ST_SetSRID(ST_MakePoint({x}, {y}), {srid}), {x}, {y});")
+        lines.append(
+            f"INSERT INTO routing_vertices (id, geom, x, y) VALUES ({nid}, "
+            f"ST_SetSRID(ST_MakePoint({x}, {y}), {srid}), {x}, {y});"
+        )
 
     lines.append("")
 
     # Insert edges
     edge_id = 1
-    for u, v, key, data in graph.edges(keys=True, data=True):
+    for u, v, _key, data in graph.edges(keys=True, data=True):
         source_id = node_to_id[u]
         target_id = node_to_id[v]
         cost = data.get("travel_time", 0)
@@ -479,8 +514,11 @@ def export_pgrouting_sql(
         coords = f"ST_MakeLine(ST_MakePoint({u[0]}, {u[1]}), ST_MakePoint({v[0]}, {v[1]}))"
 
         lines.append(
-            f"INSERT INTO routing_edges (id, source, target, cost, reverse_cost, length, speed_mph, road_class, lanes, one_way, geom) "
-            f"VALUES ({edge_id}, {source_id}, {target_id}, {cost}, {rev_cost}, {length}, {speed}, '{road_class}', {lanes}, '{one_way}', ST_SetSRID({coords}, {srid}));"
+            f"INSERT INTO routing_edges (id, source, target, cost, reverse_cost, "
+            f"length, speed_mph, road_class, lanes, one_way, geom) "
+            f"VALUES ({edge_id}, {source_id}, {target_id}, {cost}, {rev_cost}, "
+            f"{length}, {speed}, '{road_class}', {lanes}, '{one_way}', "
+            f"ST_SetSRID({coords}, {srid}));"
         )
         edge_id += 1
 
@@ -521,7 +559,12 @@ def compute_response_times(
 
         for station_id, station_node in station_nodes.items():
             try:
-                time = nx.shortest_path_length(graph, station_node, _nearest_node(graph, incident.geometry), weight="travel_time")
+                time = nx.shortest_path_length(
+                    graph,
+                    station_node,
+                    _nearest_node(graph, incident.geometry),
+                    weight="travel_time",
+                )
                 if time < best_time:
                     best_time = time
                     best_station = station_id

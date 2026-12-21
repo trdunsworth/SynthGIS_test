@@ -12,12 +12,11 @@ from __future__ import annotations
 
 import geopandas as gpd
 import numpy as np
-from shapely.geometry import LineString, Point, Polygon, box
 from shapely import make_valid, set_precision
+from shapely.geometry import LineString, Point, Polygon
 
 from .config import TownSpec
 from .seeding import SeedState, make_nguid
-from .streets.generator import StreetNetwork
 
 
 def _get_boundary(boundaries, name: str):
@@ -101,7 +100,9 @@ def _generate_service_stations(
     boundary_union = boundary.geometry.unary_union
 
     # Prefer arterial streets for station placement
-    arterials = streets[streets.get("RoadClass", "") == "SH"] if "RoadClass" in streets.columns else streets
+    arterials = (
+        streets[streets.get("RoadClass", "") == "SH"] if "RoadClass" in streets.columns else streets
+    )
     if len(arterials) == 0:
         arterials = streets
 
@@ -153,23 +154,27 @@ def _generate_service_stations(
     # Create station records
     records = []
     for i, pt in enumerate(selected):
-        records.append({
-            "NGUID": make_nguid(spec.metadata.nguid_domain, f"{service}_station", i + 1),
-            "StationName": f"{spec.metadata.municipality} {service.title()} Station {i + 1}",
-            "StationNum": f"{service.upper()[:2]}-{i + 1:02d}",
-            "ServiceType": service,
-            "Address": f"{rng.integers(100, 9999)} {rng.choice(['Main', 'Oak', 'Pine', 'Maple'])} St",
-            "City": spec.metadata.municipality,
-            "State": spec.metadata.state,
-            "Zip": f"{rng.integers(10000, 99999):05d}",
-            "Phone": f"555-{rng.integers(100, 999):03d}-{rng.integers(1000, 9999):04d}",
-            "Staffing": rng.choice(["Career", "Volunteer", "Combination"]),
-            "Apparatus": _generate_apparatus_list(service, rng),
-            "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC",
-            "Disclaimer": spec.metadata.disclaimer,
-            "geometry": make_valid(set_precision(pt, 0.01)),
-        })
+        records.append(
+            {
+                "NGUID": make_nguid(spec.metadata.nguid_domain, f"{service}_station", i + 1),
+                "StationName": f"{spec.metadata.municipality} {service.title()} Station {i + 1}",
+                "StationNum": f"{service.upper()[:2]}-{i + 1:02d}",
+                "ServiceType": service,
+                "Address": (
+                    f"{rng.integers(100, 9999)} {rng.choice(['Main', 'Oak', 'Pine', 'Maple'])} St"
+                ),
+                "City": spec.metadata.municipality,
+                "State": spec.metadata.state,
+                "Zip": f"{rng.integers(10000, 99999):05d}",
+                "Phone": f"555-{rng.integers(100, 999):03d}-{rng.integers(1000, 9999):04d}",
+                "Staffing": rng.choice(["Career", "Volunteer", "Combination"]),
+                "Apparatus": _generate_apparatus_list(service, rng),
+                "DateUpdate": "2026-01-01",
+                "DataSource": "SYNTHETIC",
+                "Disclaimer": spec.metadata.disclaimer,
+                "geometry": make_valid(set_precision(pt, 0.01)),
+            }
+        )
 
     return gpd.GeoDataFrame(records, crs=streets.crs)
 
@@ -188,7 +193,11 @@ def _generate_hospitals(
     boundary_union = boundary.geometry.unary_union
 
     # Hospitals near major roads
-    arterials = streets[streets.get("RoadClass", "").isin(["SH", "US", "I"])] if "RoadClass" in streets.columns else streets
+    arterials = (
+        streets[streets.get("RoadClass", "").isin(["SH", "US", "I"])]
+        if "RoadClass" in streets.columns
+        else streets
+    )
     if len(arterials) == 0:
         arterials = streets
 
@@ -224,27 +233,35 @@ def _generate_hospitals(
             if boundary_union.contains(pt):
                 candidates.append(pt)
 
-    selected = rng.choice(candidates, size=min(count, len(candidates)), replace=False) if candidates else []
+    selected = (
+        rng.choice(candidates, size=min(count, len(candidates)), replace=False)
+        if candidates
+        else []
+    )
 
     records = []
     for i, pt in enumerate(selected):
-        records.append({
-            "NGUID": make_nguid(spec.metadata.nguid_domain, "hospital", i + 1),
-            "HospitalName": f"{spec.metadata.municipality} Medical Center {i + 1}",
-            "HospitalType": rng.choice(["General", "Trauma", "Specialty", "Critical Access"]),
-            "TraumaLevel": rng.choice(["Level I", "Level II", "Level III", "Level IV", "None"]),
-            "ED": rng.choice([True, False]),
-            "Helipad": rng.choice([True, False]),
-            "Address": f"{rng.integers(100, 9999)} {rng.choice(['Medical', 'Hospital', 'Health'])} Dr",
-            "City": spec.metadata.municipality,
-            "State": spec.metadata.state,
-            "Zip": f"{rng.integers(10000, 99999):05d}",
-            "Phone": f"555-{rng.integers(100, 999):03d}-{rng.integers(1000, 9999):04d}",
-            "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC",
-            "Disclaimer": spec.metadata.disclaimer,
-            "geometry": make_valid(set_precision(pt, 0.01)),
-        })
+        records.append(
+            {
+                "NGUID": make_nguid(spec.metadata.nguid_domain, "hospital", i + 1),
+                "HospitalName": f"{spec.metadata.municipality} Medical Center {i + 1}",
+                "HospitalType": rng.choice(["General", "Trauma", "Specialty", "Critical Access"]),
+                "TraumaLevel": rng.choice(["Level I", "Level II", "Level III", "Level IV", "None"]),
+                "ED": rng.choice([True, False]),
+                "Helipad": rng.choice([True, False]),
+                "Address": (
+                    f"{rng.integers(100, 9999)} {rng.choice(['Medical', 'Hospital', 'Health'])} Dr"
+                ),
+                "City": spec.metadata.municipality,
+                "State": spec.metadata.state,
+                "Zip": f"{rng.integers(10000, 99999):05d}",
+                "Phone": f"555-{rng.integers(100, 999):03d}-{rng.integers(1000, 9999):04d}",
+                "DateUpdate": "2026-01-01",
+                "DataSource": "SYNTHETIC",
+                "Disclaimer": spec.metadata.disclaimer,
+                "geometry": make_valid(set_precision(pt, 0.01)),
+            }
+        )
 
     return gpd.GeoDataFrame(records, crs=streets.crs)
 
@@ -283,7 +300,9 @@ def generate_response_zones(
         service_stations = stations.get(service)
 
         if service_boundary is None or service_stations is None or len(service_stations) == 0:
-            zones[service] = gpd.GeoDataFrame(columns=["geometry", "zone_id", "station_id"], crs=streets.crs)
+            zones[service] = gpd.GeoDataFrame(
+                columns=["geometry", "zone_id", "station_id"], crs=streets.crs
+            )
             continue
 
         zones[service] = _voronoi_zones(
@@ -302,27 +321,32 @@ def _voronoi_zones(
     boundary: gpd.GeoDataFrame,
     service: str,
     spec: TownSpec,
-    rng: np.random.Generator,
+    _rng: np.random.Generator,
 ) -> gpd.GeoDataFrame:
     """Generate Voronoi zones around stations."""
-    from shapely.ops import voronoi_diagram
     from shapely.geometry import MultiPoint
+    from shapely.ops import voronoi_diagram
 
     station_points = [geom for geom in stations.geometry if not geom.is_empty]
     if len(station_points) <= 1:
         # Single station: whole boundary is one zone
         boundary_union = boundary.geometry.unary_union
-        return gpd.GeoDataFrame([{
-            "NGUID": make_nguid(spec.metadata.nguid_domain, f"{service}_zone", 1),
-            "ZoneName": f"{spec.metadata.municipality} {service.title()} Zone 1",
-            "ZoneNum": f"{service.upper()}-Z1",
-            "StationID": stations.iloc[0].get("StationNum", f"{service.upper()}-01"),
-            "ServiceType": service,
-            "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC",
-            "Disclaimer": spec.metadata.disclaimer,
-            "geometry": make_valid(boundary_union),
-        }], crs=stations.crs)
+        return gpd.GeoDataFrame(
+            [
+                {
+                    "NGUID": make_nguid(spec.metadata.nguid_domain, f"{service}_zone", 1),
+                    "ZoneName": f"{spec.metadata.municipality} {service.title()} Zone 1",
+                    "ZoneNum": f"{service.upper()}-Z1",
+                    "StationID": stations.iloc[0].get("StationNum", f"{service.upper()}-01"),
+                    "ServiceType": service,
+                    "DateUpdate": "2026-01-01",
+                    "DataSource": "SYNTHETIC",
+                    "Disclaimer": spec.metadata.disclaimer,
+                    "geometry": make_valid(boundary_union),
+                }
+            ],
+            crs=stations.crs,
+        )
 
     # Voronoi diagram
     points = MultiPoint([(p.x, p.y) for p in station_points])
@@ -335,17 +359,21 @@ def _voronoi_zones(
         if cell.is_empty or cell.area < 1000:
             continue
 
-        zones.append({
-            "NGUID": make_nguid(spec.metadata.nguid_domain, f"{service}_zone", i + 1),
-            "ZoneName": f"{spec.metadata.municipality} {service.title()} Zone {i + 1}",
-            "ZoneNum": f"{service.upper()}-Z{i + 1}",
-            "StationID": stations.iloc[i % len(stations)].get("StationNum", f"{service.upper()}-01"),
-            "ServiceType": service,
-            "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC",
-            "Disclaimer": spec.metadata.disclaimer,
-            "geometry": make_valid(cell),
-        })
+        zones.append(
+            {
+                "NGUID": make_nguid(spec.metadata.nguid_domain, f"{service}_zone", i + 1),
+                "ZoneName": f"{spec.metadata.municipality} {service.title()} Zone {i + 1}",
+                "ZoneNum": f"{service.upper()}-Z{i + 1}",
+                "StationID": stations.iloc[i % len(stations)].get(
+                    "StationNum", f"{service.upper()}-01"
+                ),
+                "ServiceType": service,
+                "DateUpdate": "2026-01-01",
+                "DataSource": "SYNTHETIC",
+                "Disclaimer": spec.metadata.disclaimer,
+                "geometry": make_valid(cell),
+            }
+        )
 
     return gpd.GeoDataFrame(zones, crs=stations.crs)
 
@@ -382,42 +410,54 @@ def generate_run_cards(
             apparatus = station.iloc[0].get("Apparatus", "") if len(station) > 0 else ""
 
             # First due
-            records.append({
-                "NGUID": make_nguid(spec.metadata.nguid_domain, f"{service}_runcard", len(records) + 1),
-                "ZoneID": zone.get("ZoneNum", ""),
-                "AlarmLevel": 1,
-                "Apparatus": apparatus,
-                "StationID": station_id,
-                "ServiceType": service,
-                "Order": 1,
-                "DateUpdate": "2026-01-01",
-                "DataSource": "SYNTHETIC",
-                "Disclaimer": spec.metadata.disclaimer,
-            })
+            records.append(
+                {
+                    "NGUID": make_nguid(
+                        spec.metadata.nguid_domain, f"{service}_runcard", len(records) + 1
+                    ),
+                    "ZoneID": zone.get("ZoneNum", ""),
+                    "AlarmLevel": 1,
+                    "Apparatus": apparatus,
+                    "StationID": station_id,
+                    "ServiceType": service,
+                    "Order": 1,
+                    "DateUpdate": "2026-01-01",
+                    "DataSource": "SYNTHETIC",
+                    "Disclaimer": spec.metadata.disclaimer,
+                }
+            )
 
             # Second due (mutual aid from adjacent zone)
             if rng.random() < 0.7:
-                other_zones = service_zones[service_zones.get("ZoneNum", "") != zone.get("ZoneNum", "")]
+                other_zones = service_zones[
+                    service_zones.get("ZoneNum", "") != zone.get("ZoneNum", "")
+                ]
                 if len(other_zones) > 0:
                     other = other_zones.iloc[rng.integers(len(other_zones))]
                     other_station = other.get("StationID", "")
                     other_apparatus = ""
-                    other_station_row = service_stations[service_stations.get("StationNum", "") == other_station]
+                    other_station_row = service_stations[
+                        service_stations.get("StationNum", "") == other_station
+                    ]
                     if len(other_station_row) > 0:
                         other_apparatus = other_station_row.iloc[0].get("Apparatus", "")
 
-                    records.append({
-                        "NGUID": make_nguid(spec.metadata.nguid_domain, f"{service}_runcard", len(records) + 1),
-                        "ZoneID": zone.get("ZoneNum", ""),
-                        "AlarmLevel": 2,
-                        "Apparatus": other_apparatus,
-                        "StationID": other_station,
-                        "ServiceType": service,
-                        "Order": 2,
-                        "DateUpdate": "2026-01-01",
-                        "DataSource": "SYNTHETIC",
-                        "Disclaimer": spec.metadata.disclaimer,
-                    })
+                    records.append(
+                        {
+                            "NGUID": make_nguid(
+                                spec.metadata.nguid_domain, f"{service}_runcard", len(records) + 1
+                            ),
+                            "ZoneID": zone.get("ZoneNum", ""),
+                            "AlarmLevel": 2,
+                            "Apparatus": other_apparatus,
+                            "StationID": other_station,
+                            "ServiceType": service,
+                            "Order": 2,
+                            "DateUpdate": "2026-01-01",
+                            "DataSource": "SYNTHETIC",
+                            "Disclaimer": spec.metadata.disclaimer,
+                        }
+                    )
 
         run_cards[service] = gpd.GeoDataFrame(records) if records else gpd.GeoDataFrame()
 
@@ -427,6 +467,7 @@ def generate_run_cards(
 # ------------------------------------------------------------------
 # Engineering layers (hydrants, signals, driveways, contours)
 # ------------------------------------------------------------------
+
 
 def generate_hydrants(
     spec: TownSpec,
@@ -443,7 +484,10 @@ def generate_hydrants(
     hydrants = []
 
     if len(streets) == 0:
-        return gpd.GeoDataFrame(columns=["geometry", "HydrantID", "HydrantType", "FlowRate", "geometry"], crs=streets.crs)
+        return gpd.GeoDataFrame(
+            columns=["geometry", "HydrantID", "HydrantType", "FlowRate", "geometry"],
+            crs=streets.crs,
+        )
 
     for _, street in streets.iterrows():
         geom = street.geometry
@@ -453,7 +497,7 @@ def generate_hydrants(
         # Determine spacing based on road class
         road_class = street.get("RoadClass", "LO")
         if road_class in ("I", "US", "SH"):
-            spacing_m = 90.0   # urban arterial: ~300 ft
+            spacing_m = 90.0  # urban arterial: ~300 ft
         elif road_class == "CO":
             spacing_m = 150.0  # collector: ~500 ft
         else:
@@ -476,18 +520,22 @@ def generate_hydrants(
             hydrant_type = rng.choice(["HYDRANT", "STANDPIPE"], p=[0.9, 0.1])
             flow_rate = rng.choice([500, 1000, 1500, 2000, 2500])  # gpm
 
-            hydrants.append({
-                "HydrantID": f"HYD{rng.integers(1, 999999):06d}",
-                "HydrantType": hydrant_type,
-                "FlowRate": flow_rate,
-                "DateUpdate": "2026-01-01",
-                "DataSource": "SYNTHETIC",
-                "Disclaimer": spec.metadata.disclaimer,
-                "geometry": pt,
-            })
+            hydrants.append(
+                {
+                    "HydrantID": f"HYD{rng.integers(1, 999999):06d}",
+                    "HydrantType": hydrant_type,
+                    "FlowRate": flow_rate,
+                    "DateUpdate": "2026-01-01",
+                    "DataSource": "SYNTHETIC",
+                    "Disclaimer": spec.metadata.disclaimer,
+                    "geometry": pt,
+                }
+            )
 
     if not hydrants:
-        return gpd.GeoDataFrame(columns=["geometry", "HydrantID", "HydrantType", "FlowRate"], crs=streets.crs)
+        return gpd.GeoDataFrame(
+            columns=["geometry", "HydrantID", "HydrantType", "FlowRate"], crs=streets.crs
+        )
 
     return gpd.GeoDataFrame(hydrants, crs=streets.crs)
 
@@ -506,10 +554,13 @@ def generate_traffic_signals(
     signals = []
 
     if len(streets) == 0:
-        return gpd.GeoDataFrame(columns=["geometry", "SignalID", "SignalType", "Location"], crs=streets.crs)
+        return gpd.GeoDataFrame(
+            columns=["geometry", "SignalID", "SignalType", "Location"], crs=streets.crs
+        )
 
     # Collect all intersection points (endpoints shared by multiple streets)
     from collections import Counter
+
     all_coords = []
     for geom in streets.geometry:
         if geom.is_empty or geom.geom_type not in ("LineString", "MultiLineString"):
@@ -522,24 +573,34 @@ def generate_traffic_signals(
 
     # Only signalize a fraction of intersections
     n_signals = max(1, int(len(intersections) * 0.25))
-    selected = rng.choice(intersections, size=min(n_signals, len(intersections)), replace=False) if intersections else []
+    selected = (
+        rng.choice(intersections, size=min(n_signals, len(intersections)), replace=False)
+        if intersections
+        else []
+    )
 
     for pt in selected:
-        signal_type = rng.choice(["TRAFFIC SIGNAL", "PEDESTRIAN SIGNAL", "TRAFFIC POLE"], p=[0.7, 0.2, 0.1])
+        signal_type = rng.choice(
+            ["TRAFFIC SIGNAL", "PEDESTRIAN SIGNAL", "TRAFFIC POLE"], p=[0.7, 0.2, 0.1]
+        )
         location = f"Intersection at {pt.x:.1f}, {pt.y:.1f}"
 
-        signals.append({
-            "SignalID": f"SIG{rng.integers(1, 999999):06d}",
-            "SignalType": signal_type,
-            "Location": location,
-            "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC",
-            "Disclaimer": spec.metadata.disclaimer,
-            "geometry": pt,
-        })
+        signals.append(
+            {
+                "SignalID": f"SIG{rng.integers(1, 999999):06d}",
+                "SignalType": signal_type,
+                "Location": location,
+                "DateUpdate": "2026-01-01",
+                "DataSource": "SYNTHETIC",
+                "Disclaimer": spec.metadata.disclaimer,
+                "geometry": pt,
+            }
+        )
 
     if not signals:
-        return gpd.GeoDataFrame(columns=["geometry", "SignalID", "SignalType", "Location"], crs=streets.crs)
+        return gpd.GeoDataFrame(
+            columns=["geometry", "SignalID", "SignalType", "Location"], crs=streets.crs
+        )
 
     return gpd.GeoDataFrame(signals, crs=streets.crs)
 
@@ -559,7 +620,9 @@ def generate_driveways(
     driveways = []
 
     if parcels is None or len(parcels) == 0 or len(streets) == 0:
-        return gpd.GeoDataFrame(columns=["geometry", "Surface", "Named", "Parking"], crs=streets.crs)
+        return gpd.GeoDataFrame(
+            columns=["geometry", "Surface", "Named", "Parking"], crs=streets.crs
+        )
 
     street_union = streets.geometry.unary_union
 
@@ -569,9 +632,7 @@ def generate_driveways(
             continue
 
         # Find nearest street edge
-        nearest = street_union.interpolate(
-            street_union.project(geom.centroid), normalized=False
-        )
+        nearest = street_union.interpolate(street_union.project(geom.centroid), normalized=False)
 
         # Create a small driveway polygon from parcel edge to street
         parcel_centroid = geom.centroid
@@ -599,19 +660,23 @@ def generate_driveways(
         named = rng.choice([True, False], p=[0.3, 0.7])
         parking = rng.choice(["On Street", "Off Street", "N/A"], p=[0.4, 0.5, 0.1])
 
-        driveways.append({
-            "DrivewayID": f"DW{rng.integers(1, 999999):06d}",
-            "Surface": surface,
-            "Named": named,
-            "Parking": parking,
-            "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC",
-            "Disclaimer": spec.metadata.disclaimer,
-            "geometry": driveway_geom,
-        })
+        driveways.append(
+            {
+                "DrivewayID": f"DW{rng.integers(1, 999999):06d}",
+                "Surface": surface,
+                "Named": named,
+                "Parking": parking,
+                "DateUpdate": "2026-01-01",
+                "DataSource": "SYNTHETIC",
+                "Disclaimer": spec.metadata.disclaimer,
+                "geometry": driveway_geom,
+            }
+        )
 
     if not driveways:
-        return gpd.GeoDataFrame(columns=["geometry", "Surface", "Named", "Parking"], crs=streets.crs)
+        return gpd.GeoDataFrame(
+            columns=["geometry", "Surface", "Named", "Parking"], crs=streets.crs
+        )
 
     return gpd.GeoDataFrame(driveways, crs=streets.crs)
 
@@ -654,15 +719,17 @@ def generate_contours(
 
         contour_geom = LineString(coords)
 
-        contours.append({
-            "ContourID": f"CON{rng.integers(1, 999999):06d}",
-            "Elevation": float(elev),
-            "ContourType": "MAJOR" if elev % 20 == 0 else "MINOR",
-            "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC",
-            "Disclaimer": spec.metadata.disclaimer,
-            "geometry": contour_geom,
-        })
+        contours.append(
+            {
+                "ContourID": f"CON{rng.integers(1, 999999):06d}",
+                "Elevation": float(elev),
+                "ContourType": "MAJOR" if elev % 20 == 0 else "MINOR",
+                "DateUpdate": "2026-01-01",
+                "DataSource": "SYNTHETIC",
+                "Disclaimer": spec.metadata.disclaimer,
+                "geometry": contour_geom,
+            }
+        )
 
     if not contours:
         return gpd.GeoDataFrame(columns=["geometry", "Elevation", "ContourType"], crs="EPSG:4326")

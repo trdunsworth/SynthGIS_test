@@ -7,10 +7,8 @@ placing schools near residential streets for accessibility.
 
 from __future__ import annotations
 
-from shapely.geometry import Point, Polygon, box
-
 import geopandas as gpd
-import numpy as np
+from shapely.geometry import Point, box
 
 from .config import TownSpec
 from .seeding import SeedState, make_nguid
@@ -19,7 +17,7 @@ from .seeding import SeedState, make_nguid
 def generate_schools(
     spec: TownSpec,
     zones: gpd.GeoDataFrame,  # Fire/Police/EMS zones for placement context
-    streets: gpd.GeoDataFrame,
+    _streets: gpd.GeoDataFrame,
     seed_state: SeedState,
 ) -> gpd.GeoDataFrame:
     """
@@ -84,25 +82,25 @@ def generate_schools(
             pt.y + depth / 2,
         )
 
-        num_students = rng.integers(
-            school_config.min_students, school_config.max_students + 1
-        )
+        num_students = rng.integers(school_config.min_students, school_config.max_students + 1)
 
-        records.append({
-            "NGUID": make_nguid(spec.metadata.nguid_domain, "school", i + 1),
-            "Name": f"{spec.metadata.municipality} School {i + 1}",
-            "SchoolType": rng.choice(["Elementary", "Middle", "High", "K12"]),
-            "GradeRange": rng.choice(["K-5", "6-8", "9-12", "K-8", "K-12"]),
-            "Capacity": num_students,
-            "Students": num_students,
-            "State": spec.metadata.state,
-            "County": spec.metadata.county,
-            "Inc_Muni": spec.metadata.municipality,
-            "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC",
-            "Disclaimer": spec.metadata.disclaimer,
-            "geometry": school_poly,
-        })
+        records.append(
+            {
+                "NGUID": make_nguid(spec.metadata.nguid_domain, "school", i + 1),
+                "Name": f"{spec.metadata.municipality} School {i + 1}",
+                "SchoolType": rng.choice(["Elementary", "Middle", "High", "K12"]),
+                "GradeRange": rng.choice(["K-5", "6-8", "9-12", "K-8", "K-12"]),
+                "Capacity": num_students,
+                "Students": num_students,
+                "State": spec.metadata.state,
+                "County": spec.metadata.county,
+                "Inc_Muni": spec.metadata.municipality,
+                "DateUpdate": "2026-01-01",
+                "DataSource": "SYNTHETIC",
+                "Disclaimer": spec.metadata.disclaimer,
+                "geometry": school_poly,
+            }
+        )
 
     if not records:
         return gpd.GeoDataFrame(columns=["geometry"], crs=spec.crs.projected)

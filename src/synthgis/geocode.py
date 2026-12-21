@@ -11,30 +11,30 @@ Integrates geopy for geocoding service access.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Optional
 
 import geopandas as gpd
-from geopy.geocoders import Nominatim, Photon
 from geopy.extra.rate_limiter import RateLimiter
+from geopy.geocoders import Nominatim, Photon
 from shapely.geometry import Point
 
 
 @dataclass(slots=True)
 class GeocodeResult:
     """Result of geocoding a single address."""
+
     address: str
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
-    formatted_address: Optional[str] = None
-    provider: Optional[str] = None
-    confidence: Optional[float] = None
-    error: Optional[str] = None
+    latitude: float | None = None
+    longitude: float | None = None
+    formatted_address: str | None = None
+    provider: str | None = None
+    confidence: float | None = None
+    error: str | None = None
 
 
 @dataclass(slots=True)
 class ValidationResult:
     """Result of validating a batch of addresses."""
+
     total_addresses: int
     matched: int
     unmatched: int
@@ -189,10 +189,7 @@ class Geocoder:
         total = len(addresses)
         match_rate = matched / total if total > 0 else 0.0
 
-        confidences = [
-            r.confidence for r in results
-            if r.confidence is not None
-        ]
+        confidences = [r.confidence for r in results if r.confidence is not None]
         avg_confidence = sum(confidences) / len(confidences) if confidences else 0.0
 
         return ValidationResult(
@@ -225,15 +222,17 @@ class Geocoder:
             else:
                 geometry = None
 
-            records.append({
-                "address": r.address,
-                "formatted_address": r.formatted_address or "",
-                "provider": r.provider or "",
-                "confidence": r.confidence if r.confidence is not None else -1.0,
-                "matched": r.error is None,
-                "error": r.error or "",
-                "geometry": geometry,
-            })
+            records.append(
+                {
+                    "address": r.address,
+                    "formatted_address": r.formatted_address or "",
+                    "provider": r.provider or "",
+                    "confidence": r.confidence if r.confidence is not None else -1.0,
+                    "matched": r.error is None,
+                    "error": r.error or "",
+                    "geometry": geometry,
+                }
+            )
 
         return gpd.GeoDataFrame(records, crs="EPSG:4326")
 

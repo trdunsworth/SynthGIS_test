@@ -10,24 +10,26 @@ Creates NENA/CLDXF-compliant address points by combining:
 
 from __future__ import annotations
 
+from typing import Literal
+
 import geopandas as gpd
 import numpy as np
-from shapely.geometry import Point, LineString
-from shapely import line_interpolate_point, make_valid, set_precision
+from shapely import make_valid, set_precision
+from shapely.geometry import Point, Polygon
 
-from .config import TownSpec, SiteClass, UnitType, AddressStatus, PlaceName, EsnPsapMsagConfig
-from .streets.addressing import (
-    interpolate_address_point,
-    generate_address_points_for_segment,
-    Parity,
-)
 from .buildings.subaddress import SubAddress, SubAddressGenerator
+from .config import AddressStatus, PlaceName, SiteClass, TownSpec, UnitType
 from .seeding import SeedState, make_nguid
+from .streets.addressing import (
+    Parity,
+    generate_address_points_for_segment,
+    interpolate_address_point,
+)
 
 
 def generate_address_points(
     streets: gpd.GeoDataFrame,
-    parcels: gpd.GeoDataFrame,
+    _parcels: gpd.GeoDataFrame,
     buildings: gpd.GeoDataFrame,
     spec: TownSpec,
     seed_state: SeedState,
@@ -66,8 +68,7 @@ def generate_address_points(
     # boundary streets can spill past provisioning; SSAP must lie within)
     from shapely.geometry import box as _box
 
-    extent_poly = _box(spec.extent.minx, spec.extent.miny,
-                       spec.extent.maxx, spec.extent.maxy)
+    extent_poly = _box(spec.extent.minx, spec.extent.miny, spec.extent.maxx, spec.extent.maxy)
     gdf = gdf[gdf.geometry.within(extent_poly)].reset_index(drop=True)
 
     # Reassign NGUIDs sequentially: intermediate records drew random ids
@@ -156,22 +157,24 @@ def _generate_from_buildings(
                 # Fallback: building centroid
                 pt = bldg_geom.centroid
 
-            points.append(_make_ssap_record(
-                building=building,
-                sub=sub,
-                street_row=street_row,
-                addr_num=addr_num,
-                geometry=pt,
-                spec=spec,
-                rng=rng,
-            ))
+            points.append(
+                _make_ssap_record(
+                    building=building,
+                    sub=sub,
+                    street_row=street_row,
+                    addr_num=addr_num,
+                    geometry=pt,
+                    spec=spec,
+                    rng=rng,
+                )
+            )
 
     return points
 
 
 def _find_nearest_street(
     building_geom: Point | Polygon,
-    streets: gpd.GeoDataFrame,
+    _streets: gpd.GeoDataFrame,
     tree,
 ) -> int | None:
     """Find index of nearest street segment to building."""
@@ -185,7 +188,7 @@ def _find_nearest_street(
 
 
 def _get_address_for_building(
-    building_geom: Polygon,
+    _building_geom: Polygon,
     street_row: gpd.GeoSeries,
     rng: np.random.Generator,
 ) -> int:
@@ -258,8 +261,15 @@ def _make_ssap_record(
     # Determine unit type from sub-address
     unit_type = None
     if sub.unit:
-        unit_type = rng.choice([UnitType.APT.value, UnitType.STE.value, UnitType.LOT.value,
-                                UnitType.BLDG.value, UnitType.UNIT.value])
+        unit_type = rng.choice(
+            [
+                UnitType.APT.value,
+                UnitType.STE.value,
+                UnitType.LOT.value,
+                UnitType.BLDG.value,
+                UnitType.UNIT.value,
+            ]
+        )
     elif sub.floor:
         unit_type = UnitType.FLR.value
     elif sub.seat:
@@ -268,17 +278,26 @@ def _make_ssap_record(
         unit_type = UnitType.RM.value
 
     # Determine site class based on place type / building
-    site_class = rng.choice([
-        SiteClass.RESIDENTIAL.value, SiteClass.BUILDING_GENERAL.value,
-        SiteClass.COMMERCIAL.value, SiteClass.MEDICAL.value,
-        SiteClass.GOVERNMENT.value, SiteClass.EDUCATION.value,
-    ], p=[0.4, 0.2, 0.15, 0.1, 0.08, 0.07])
+    site_class = rng.choice(
+        [
+            SiteClass.RESIDENTIAL.value,
+            SiteClass.BUILDING_GENERAL.value,
+            SiteClass.COMMERCIAL.value,
+            SiteClass.MEDICAL.value,
+            SiteClass.GOVERNMENT.value,
+            SiteClass.EDUCATION.value,
+        ],
+        p=[0.4, 0.2, 0.15, 0.1, 0.08, 0.07],
+    )
 
     # Elevation in US survey feet (placeholder; would come from DEM in terrain-aware mode)
     elevation = float(rng.uniform(100, 2000))
 
     # Assign place name (municipality/unincorporated community)
-    place_name = rng.choice([pn.value for pn in PlaceName], p=[0.4, 0.05, 0.05, 0.08, 0.05, 0.05, 0.05, 0.03, 0.04, 0.04, 0.04, 0.03, 0.03, 0.06])
+    place_name = rng.choice(
+        [pn.value for pn in PlaceName],
+        p=[0.4, 0.05, 0.05, 0.08, 0.05, 0.05, 0.05, 0.03, 0.04, 0.04, 0.04, 0.03, 0.03, 0.06],
+    )
 
     # ESN/PSAP/MSAG for 9-1-1 routing
     esn_cfg = spec.esn_psap_msag
@@ -292,7 +311,8 @@ def _make_ssap_record(
     st_pos_typ = street_row.get("St_PosTyp")
     st_pos_dir = street_row.get("St_PosDir")
     full_name_parts = [
-        p for p in [st_pre_dir, st_name, st_pos_typ, st_pos_dir]
+        p
+        for p in [st_pre_dir, st_name, st_pos_typ, st_pos_dir]
         if p is not None and str(p) != "nan" and str(p) != ""
     ]
     full_name = " ".join(full_name_parts)
@@ -302,7 +322,13 @@ def _make_ssap_record(
 
     # Address metadata for lifecycle tracking
     capture_meth = rng.choice(["GPS", "AERIAL", "DIGITAL", "MANUAL"], p=[0.4, 0.3, 0.2, 0.1])
-    guid = f"{rng.integers(1, 999999999):09d}-{rng.integers(1, 9999):04d}-{rng.integers(1, 9999):04d}-{rng.integers(1, 9999):04d}-{rng.integers(1, 999999999999999):015d}"
+    guid = (
+        f"{rng.integers(1, 999999999):09d}-"
+        f"{rng.integers(1, 9999):04d}-"
+        f"{rng.integers(1, 9999):04d}-"
+        f"{rng.integers(1, 9999):04d}-"
+        f"{rng.integers(1, 999999999999999):015d}"
+    )
 
     return {
         "NGUID": make_nguid(spec.metadata.nguid_domain, "ssap", rng.integers(1_000_000)),
@@ -332,7 +358,10 @@ def _make_ssap_record(
         "LocalityCreatedDate": "2026-01-01",
         "LocalityModifiedDate": "2026-01-01",
         "GUID": guid,
-        "FacilityID": f"SAP{rng.integers(1, 999999):06d}@{spec.metadata.county.lower()}.{spec.metadata.state.lower()}.gov",
+        "FacilityID": (
+            f"SAP{rng.integers(1, 999999):06d}"
+            f"@{spec.metadata.county.lower()}.{spec.metadata.state.lower()}.gov"
+        ),
         "State": spec.metadata.state,
         "County": spec.metadata.county,
         "Inc_Muni": spec.metadata.municipality,
@@ -349,12 +378,12 @@ def _make_ssap_record(
     }
 
 
-def _assign_postcode(geometry: Point, spec: TownSpec, rng: np.random.Generator) -> str:
+def _assign_postcode(_geometry: Point, _spec: TownSpec, rng: np.random.Generator) -> str:
     """Assign ZIP code."""
     return f"{rng.integers(10000, 99999):05d}"
 
 
-def _assign_esn(geometry: Point, spec: TownSpec, rng: np.random.Generator) -> str:
+def _assign_esn(_geometry: Point, _spec: TownSpec, rng: np.random.Generator) -> str:
     """Assign ESN."""
     return f"{rng.integers(1, 999):03d}"
 
@@ -365,8 +394,15 @@ def _deduplicate_points(points: list[dict]) -> list[dict]:
     unique = []
 
     for pt in points:
-        key = (pt.get("AddNum"), pt.get("St_Name"), pt.get("St_PosTyp"),
-               pt.get("Unit"), pt.get("Floor"), round(pt["geometry"].x, 2), round(pt["geometry"].y, 2))
+        key = (
+            pt.get("AddNum"),
+            pt.get("St_Name"),
+            pt.get("St_PosTyp"),
+            pt.get("Unit"),
+            pt.get("Floor"),
+            round(pt["geometry"].x, 2),
+            round(pt["geometry"].y, 2),
+        )
         if key not in seen:
             seen.add(key)
             unique.append(pt)

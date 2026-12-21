@@ -6,63 +6,96 @@ Covers ParcelConfig, subdivide_blocks, and recursive block splitting.
 
 from __future__ import annotations
 
-from shapely.geometry import Polygon
-
 import geopandas as gpd
 import pytest
+from shapely.geometry import Polygon
 
 from synthgis.config import TownSpec, ZoningConfig, ZoningTypeConfig
 from synthgis.parcels.subdivision import ParcelConfig, subdivide_blocks
 from synthgis.seeding import SeedState
 
-
 # ─── Fixtures ───────────────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def tiny_spec():
-    from synthgis.config import MetadataConfig, CRSConfig, ExtentConfig
-    from synthgis.config import StreetHierarchyConfig, StreetHierarchyLevelConfig, RoadClass
+    from synthgis.config import (
+        CRSConfig,
+        ExtentConfig,
+        MetadataConfig,
+        RoadClass,
+        StreetHierarchyConfig,
+        StreetHierarchyLevelConfig,
+    )
+
     return TownSpec(
         metadata=MetadataConfig(
-            name="SubTown", state="SU", county="Test County",
-            municipality="Subville", nguid_domain="subtest.local",
+            name="SubTown",
+            state="SU",
+            county="Test County",
+            municipality="Subville",
+            nguid_domain="subtest.local",
         ),
         crs=CRSConfig(),
         extent=ExtentConfig(minx=0, maxx=1000, miny=0, maxy=1000),
         street_hierarchy=StreetHierarchyConfig(
             arterial=StreetHierarchyLevelConfig(
-                target_length_km=5, spacing_m=500,
-                road_class=RoadClass.STATE_HIGHWAY, speed_mph=45,
+                target_length_km=5,
+                spacing_m=500,
+                road_class=RoadClass.STATE_HIGHWAY,
+                speed_mph=45,
             ),
             collector=StreetHierarchyLevelConfig(
-                target_length_km=10, spacing_m=200,
-                road_class=RoadClass.COUNTY, speed_mph=35,
+                target_length_km=10,
+                spacing_m=200,
+                road_class=RoadClass.COUNTY,
+                speed_mph=35,
             ),
             local=StreetHierarchyLevelConfig(
-                target_length_km=25, spacing_m=100,
-                road_class=RoadClass.LOCAL, speed_mph=25,
+                target_length_km=25,
+                spacing_m=100,
+                road_class=RoadClass.LOCAL,
+                speed_mph=25,
             ),
             cul_de_sac=StreetHierarchyLevelConfig(
-                target_length_km=2, spacing_m=50,
-                road_class=RoadClass.LOCAL, speed_mph=15,
+                target_length_km=2,
+                spacing_m=50,
+                road_class=RoadClass.LOCAL,
+                speed_mph=15,
             ),
         ),
         zoning=ZoningConfig(
             residential=ZoningTypeConfig(
-                proportion=1.0, min_parcel_sqm=100, max_parcel_sqm=10000,
-                setback_m=5, building_coverage=0.4, floors=[1, 2],
+                proportion=1.0,
+                min_parcel_sqm=100,
+                max_parcel_sqm=10000,
+                setback_m=5,
+                building_coverage=0.4,
+                floors=[1, 2],
             ),
             commercial=ZoningTypeConfig(
-                proportion=0.0, min_parcel_sqm=1000, max_parcel_sqm=10000,
-                setback_m=10, building_coverage=0.5, floors=[1, 3],
+                proportion=0.0,
+                min_parcel_sqm=1000,
+                max_parcel_sqm=10000,
+                setback_m=10,
+                building_coverage=0.5,
+                floors=[1, 3],
             ),
             industrial=ZoningTypeConfig(
-                proportion=0.0, min_parcel_sqm=5000, max_parcel_sqm=50000,
-                setback_m=15, building_coverage=0.6, floors=[1, 2],
+                proportion=0.0,
+                min_parcel_sqm=5000,
+                max_parcel_sqm=50000,
+                setback_m=15,
+                building_coverage=0.6,
+                floors=[1, 2],
             ),
             civic=ZoningTypeConfig(
-                proportion=0.0, min_parcel_sqm=2000, max_parcel_sqm=20000,
-                setback_m=10, building_coverage=0.4, floors=[1, 3],
+                proportion=0.0,
+                min_parcel_sqm=2000,
+                max_parcel_sqm=20000,
+                setback_m=10,
+                building_coverage=0.4,
+                floors=[1, 3],
             ),
         ),
         seed=42,
@@ -71,11 +104,15 @@ def tiny_spec():
 
 # ─── ParcelConfig tests ─────────────────────────────────────────────────────
 
+
 def test_parcel_config_from_zone_config():
-    from synthgis.config import StreetHierarchyLevelConfig, RoadClass
     zone = ZoningTypeConfig(
-        proportion=0.5, min_parcel_sqm=500, max_parcel_sqm=2000,
-        setback_m=6, building_coverage=0.35, floors=[1, 2],
+        proportion=0.5,
+        min_parcel_sqm=500,
+        max_parcel_sqm=2000,
+        setback_m=6,
+        building_coverage=0.35,
+        floors=[1, 2],
     )
     pc = ParcelConfig.from_zone_config(zone, "residential")
     assert pc.zone_type == "residential"
@@ -123,6 +160,7 @@ def test_parcel_config_custom_additional_fields():
 
 
 # ─── subdivide_blocks tests ─────────────────────────────────────────────────
+
 
 def test_subdivide_blocks_empty(tiny_spec):
     empty_blocks = gpd.GeoDataFrame(columns=["geometry"], crs="EPSG:2263")
@@ -172,4 +210,5 @@ def test_subdivide_blocks_deterministic(tiny_spec):
 def pd_notna(val):
     """Helper to check for non-null (pandas or numpy)."""
     import pandas as pd
+
     return pd.notna(val)

@@ -7,11 +7,9 @@ Voronoi partitioning, topology validation, and NGUID assignment.
 
 from __future__ import annotations
 
-from shapely.geometry import box
-
 import geopandas as gpd
-import numpy as np
 import pytest
+from shapely.geometry import box
 
 from synthgis.boundaries import (
     SERVICE_URN,
@@ -24,60 +22,99 @@ from synthgis.boundaries import (
 from synthgis.config import TownSpec
 from synthgis.seeding import SeedState
 
-
 # ─── Fixtures ───────────────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def tiny_spec():
     from synthgis.config import (
-        AddressingConfig, AddressingScheme, CRSConfig, ExtentConfig,
-        MetadataConfig, OperationalConfig, OutputConfig,
-        StreetHierarchyConfig, StreetHierarchyLevelConfig,
-        ZoningConfig, ZoningTypeConfig,
+        AddressingConfig,
+        AddressingScheme,
+        CRSConfig,
+        ExtentConfig,
+        MetadataConfig,
+        RoadClass,
+        StreetHierarchyConfig,
+        StreetHierarchyLevelConfig,
+        ZoningConfig,
+        ZoningTypeConfig,
     )
-    from synthgis.config import RoadClass
+
     return TownSpec(
         metadata=MetadataConfig(
-            name="TinyTown", state="TT", county="Test County",
-            municipality="Tinyville", nguid_domain="tiny.local",
+            name="TinyTown",
+            state="TT",
+            county="Test County",
+            municipality="Tinyville",
+            nguid_domain="tiny.local",
         ),
         crs=CRSConfig(),
         extent=ExtentConfig(minx=0, maxx=1000, miny=0, maxy=1000),
         street_hierarchy=StreetHierarchyConfig(
             arterial=StreetHierarchyLevelConfig(
-                target_length_km=5, spacing_m=500, road_class=RoadClass.STATE_HIGHWAY, speed_mph=45,
+                target_length_km=5,
+                spacing_m=500,
+                road_class=RoadClass.STATE_HIGHWAY,
+                speed_mph=45,
             ),
             collector=StreetHierarchyLevelConfig(
-                target_length_km=10, spacing_m=200, road_class=RoadClass.COUNTY, speed_mph=35,
+                target_length_km=10,
+                spacing_m=200,
+                road_class=RoadClass.COUNTY,
+                speed_mph=35,
             ),
             local=StreetHierarchyLevelConfig(
-                target_length_km=25, spacing_m=100, road_class=RoadClass.LOCAL, speed_mph=25,
+                target_length_km=25,
+                spacing_m=100,
+                road_class=RoadClass.LOCAL,
+                speed_mph=25,
             ),
             cul_de_sac=StreetHierarchyLevelConfig(
-                target_length_km=2, spacing_m=50, road_class=RoadClass.LOCAL, speed_mph=15,
+                target_length_km=2,
+                spacing_m=50,
+                road_class=RoadClass.LOCAL,
+                speed_mph=15,
             ),
         ),
         zoning=ZoningConfig(
             residential=ZoningTypeConfig(
-                proportion=0.7, min_parcel_sqm=400, max_parcel_sqm=2000,
-                setback_m=6, building_coverage=0.35, floors=[1, 2],
+                proportion=0.7,
+                min_parcel_sqm=400,
+                max_parcel_sqm=2000,
+                setback_m=6,
+                building_coverage=0.35,
+                floors=[1, 2],
             ),
             commercial=ZoningTypeConfig(
-                proportion=0.2, min_parcel_sqm=1000, max_parcel_sqm=10000,
-                setback_m=10, building_coverage=0.5, floors=[1, 3],
+                proportion=0.2,
+                min_parcel_sqm=1000,
+                max_parcel_sqm=10000,
+                setback_m=10,
+                building_coverage=0.5,
+                floors=[1, 3],
             ),
             industrial=ZoningTypeConfig(
-                proportion=0.05, min_parcel_sqm=5000, max_parcel_sqm=50000,
-                setback_m=15, building_coverage=0.6, floors=[1, 2],
+                proportion=0.05,
+                min_parcel_sqm=5000,
+                max_parcel_sqm=50000,
+                setback_m=15,
+                building_coverage=0.6,
+                floors=[1, 2],
             ),
             civic=ZoningTypeConfig(
-                proportion=0.05, min_parcel_sqm=2000, max_parcel_sqm=20000,
-                setback_m=10, building_coverage=0.4, floors=[1, 3],
+                proportion=0.05,
+                min_parcel_sqm=2000,
+                max_parcel_sqm=20000,
+                setback_m=10,
+                building_coverage=0.4,
+                floors=[1, 3],
             ),
         ),
         addressing=AddressingConfig(
-            scheme=AddressingScheme.GRID_QUADRANT, quadrant_origin="center",
-            base_interval=100, parity="even_odd",
+            scheme=AddressingScheme.GRID_QUADRANT,
+            quadrant_origin="center",
+            base_interval=100,
+            parity="even_odd",
         ),
         seed=42,
     )
@@ -89,6 +126,7 @@ def tiny_seed(tiny_spec):
 
 
 # ─── generate_provisioning_boundary tests ──────────────────────────────────
+
 
 def test_generate_provisioning_boundary(tiny_spec, tiny_seed):
     gdf = generate_provisioning_boundary(tiny_spec, tiny_seed.rng("boundaries"))
@@ -105,12 +143,14 @@ def test_generate_provisioning_boundary(tiny_spec, tiny_seed):
 
 def test_generate_provisioning_boundary_within_extent(tiny_spec, tiny_seed):
     gdf = generate_provisioning_boundary(tiny_spec, tiny_seed.rng("boundaries"))
-    extent_box = box(tiny_spec.extent.minx, tiny_spec.extent.miny,
-                     tiny_spec.extent.maxx, tiny_spec.extent.maxy)
+    extent_box = box(
+        tiny_spec.extent.minx, tiny_spec.extent.miny, tiny_spec.extent.maxx, tiny_spec.extent.maxy
+    )
     assert gdf.geometry.iloc[0].within(extent_box)
 
 
 # ─── generate_service_boundaries tests ─────────────────────────────────────
+
 
 def test_generate_service_boundaries(tiny_spec, tiny_seed):
     provisioning = generate_provisioning_boundary(tiny_spec, tiny_seed.rng("boundaries"))
@@ -163,6 +203,7 @@ def test_generate_service_boundaries_within_provisioning(tiny_spec, tiny_seed):
 
 # ─── generate_all_boundaries tests ──────────────────────────────────────────
 
+
 def test_generate_all_boundaries_returns_boundary_layers(tiny_spec, tiny_seed):
     layers = generate_all_boundaries(tiny_spec, tiny_seed)
     assert isinstance(layers, BoundaryLayers)
@@ -183,6 +224,7 @@ def test_generate_all_boundaries_deterministic(tiny_spec):
 
 # ─── validate_boundary_topology tests ───────────────────────────────────────
 
+
 def test_validate_boundary_topology_clean(tiny_spec, tiny_seed):
     layers = generate_all_boundaries(tiny_spec, tiny_seed)
     errors = validate_boundary_topology(layers)
@@ -194,8 +236,11 @@ def test_validate_boundary_topology_invalid_geometry(tiny_spec, tiny_seed):
     layers = generate_all_boundaries(tiny_spec, tiny_seed)
     # Replace a valid geometry with an invalid one (self-intersecting polygon)
     from shapely.geometry import Polygon
+
     invalid_poly = Polygon([(0, 0), (10, 10), (0, 10), (10, 0)])  # bowtie = invalid
     layers.psap = layers.psap.copy()
-    layers.psap.geometry = layers.psap.geometry.map(lambda g: invalid_poly)
+    layers.psap.geometry = layers.psap.geometry.map(lambda _g: invalid_poly)
     errors = validate_boundary_topology(layers)
-    assert any("invalid" in e.lower() for e in errors), f"Expected invalid geometry error, got: {errors}"
+    assert any("invalid" in e.lower() for e in errors), (
+        f"Expected invalid geometry error, got: {errors}"
+    )

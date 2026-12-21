@@ -7,18 +7,17 @@ and street grade constraint checking.
 
 from __future__ import annotations
 
-from shapely.geometry import Point, Polygon, box
-
 import geopandas as gpd
 import numpy as np
 import pytest
 import rasterio
 from rasterio.transform import from_bounds
+from shapely.geometry import box
 
 from synthgis.terrain import TerrainModel, create_terrain_model
 
-
 # ─── Fixtures ───────────────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def sample_dem(tmp_path):
@@ -51,6 +50,7 @@ def sample_dem(tmp_path):
 
 # ─── TerrainModel tests ─────────────────────────────────────────────────────
 
+
 def test_terrain_model_load(sample_dem):
     """TerrainModel should load a DEM file."""
     model = TerrainModel(sample_dem)
@@ -77,10 +77,13 @@ def test_terrain_model_slope_aspect(sample_dem):
 def test_terrain_model_zonal_stats(sample_dem):
     """Zonal statistics should compute DEM stats for zones."""
     model = TerrainModel(sample_dem)
-    zones = gpd.GeoDataFrame([
-        {"zone_id": 0, "geometry": box(0, 0, 500, 500)},
-        {"zone_id": 1, "geometry": box(500, 500, 1000, 1000)},
-    ], crs="EPSG:2263")
+    zones = gpd.GeoDataFrame(
+        [
+            {"zone_id": 0, "geometry": box(0, 0, 500, 500)},
+            {"zone_id": 1, "geometry": box(500, 500, 1000, 1000)},
+        ],
+        crs="EPSG:2263",
+    )
     result = model.zonal_stats(zones, stats=["mean", "min", "max"])
     assert "dem_mean" in result.columns
     assert "dem_min" in result.columns
@@ -92,12 +95,16 @@ def test_terrain_model_constrain_streets(sample_dem):
     """Street grade constraint checking should work."""
     model = TerrainModel(sample_dem)
     from shapely.geometry import LineString
-    streets = gpd.GeoDataFrame([
-        {
-            "geometry": LineString([(100, 100), (200, 100)]),
-            "RoadClass": "LOCAL",
-        },
-    ], crs="EPSG:2263")
+
+    streets = gpd.GeoDataFrame(
+        [
+            {
+                "geometry": LineString([(100, 100), (200, 100)]),
+                "RoadClass": "LOCAL",
+            },
+        ],
+        crs="EPSG:2263",
+    )
     result = model.constrain_streets(streets, max_grade_pct=8.0)
     assert "exceeds_max_grade" in result.columns
     assert result.iloc[0]["exceeds_max_grade"] in (True, False)

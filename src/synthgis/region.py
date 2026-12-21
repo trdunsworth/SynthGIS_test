@@ -15,33 +15,34 @@ Supports:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
-from typing import Optional
 
 import geopandas as gpd
 import networkx as nx
 import numpy as np
 import pandas as pd
+from shapely import make_valid, set_precision
 from shapely.geometry import LineString, Point, box
 from shapely.ops import unary_union
-from shapely import make_valid, set_precision
 
+from .boundaries import SERVICE_URN, BoundaryLayers
 from .config import TownSpec
 from .seeding import SeedState, make_nguid
-from .boundaries import BoundaryLayers, SERVICE_URN
 
 
-class ConnectorType(str, Enum):
+class ConnectorType(StrEnum):
     """Types of regional connector infrastructure."""
-    HIGHWAY = "highway"      # Limited-access regional highway
-    ARTERIAL = "arterial"    # Regional arterial road
-    RAIL = "rail"            # Regional rail line
+
+    HIGHWAY = "highway"  # Limited-access regional highway
+    ARTERIAL = "arterial"  # Regional arterial road
+    RAIL = "rail"  # Regional rail line
 
 
 @dataclass(slots=True)
 class TownRef:
     """Reference to a member town in the region."""
+
     name: str
     gpkg_path: Path
     center: Point
@@ -52,16 +53,18 @@ class TownRef:
 @dataclass(slots=True)
 class ConnectorConfig:
     """Configuration for regional connector infrastructure."""
-    highway_spacing_km: float = 25.0      # Target spacing between highways
-    arterial_spacing_km: float = 10.0     # Target spacing between arterials
-    rail_spacing_km: float = 50.0         # Target spacing between rail lines
-    connector_buffer_m: float = 200.0     # Buffer around connectors for access roads
+
+    highway_spacing_km: float = 25.0  # Target spacing between highways
+    arterial_spacing_km: float = 10.0  # Target spacing between arterials
+    rail_spacing_km: float = 50.0  # Target spacing between rail lines
+    connector_buffer_m: float = 200.0  # Buffer around connectors for access roads
     min_town_connection_dist_m: float = 5000.0  # Min distance before connecting towns
 
 
 @dataclass(slots=True)
 class RegionSpec:
     """Specification for a regional assembly."""
+
     name: str
     crs: str = "EPSG:3857"
     connector_config: ConnectorConfig = field(default_factory=ConnectorConfig)
@@ -73,12 +76,13 @@ class RegionSpec:
 @dataclass(slots=True)
 class AssemblyResult:
     """Result of a regional assembly operation."""
+
     success: bool
-    region_gpkg: Optional[Path] = None
+    region_gpkg: Path | None = None
     towns: list[TownRef] = field(default_factory=list)
     connectors: dict[str, gpd.GeoDataFrame] = field(default_factory=dict)
-    regional_boundaries: Optional[BoundaryLayers] = None
-    regional_routing_graph: Optional[nx.Graph] = None
+    regional_boundaries: BoundaryLayers | None = None
+    regional_routing_graph: nx.Graph | None = None
     area_sq_km: float = 0.0
     total_population: int = 0
     warnings: list[str] = field(default_factory=list)
@@ -110,7 +114,7 @@ class RegionAssembler:
         self.rng = np.random.default_rng(self.seed)
         self.towns: list[TownRef] = []
         self.regional_layers: dict[str, gpd.GeoDataFrame] = {}
-        self.regional_graph: Optional[nx.Graph] = None
+        self.regional_graph: nx.Graph | None = None
 
     def add_town(self, gpkg_path: Path | str, name: str | None = None) -> TownRef:
         """
@@ -132,7 +136,7 @@ class RegionAssembler:
         layers = {}
         for layer_row in pyogrio.list_layers(gpkg_path):
             # pyogrio.list_layers returns rows like [layer_name, geometry_type]
-            layer_name = layer_row[0] if hasattr(layer_row, '__getitem__') else layer_row
+            layer_name = layer_row[0] if hasattr(layer_row, "__getitem__") else layer_row
             try:
                 gdf = gpd.read_file(gpkg_path, layer=layer_name)
                 if len(gdf) > 0 and gdf.geometry is not None:
@@ -142,7 +146,12 @@ class RegionAssembler:
 
         # Compute town center and extent
         developed = []
-        for name_key in ["BuildingFootprint", "Parcel", "RoadCenterLine", "SiteStructureAddressPoint"]:
+        for name_key in [
+            "BuildingFootprint",
+            "Parcel",
+            "RoadCenterLine",
+            "SiteStructureAddressPoint",
+        ]:
             if name_key in layers and len(layers[name_key]) > 0:
                 developed.append(layers[name_key].geometry.unary_union)
 
@@ -220,7 +229,7 @@ class RegionAssembler:
             if "SiteStructureAddressPoint" in town.layers:
                 total_population += len(town.layers["SiteStructureAddressPoint"]) * 2.5
 
-        result = AssemblyResult(
+        return AssemblyResult(
             success=True,
             towns=self.towns,
             connectors=connectors,
@@ -230,15 +239,24 @@ class RegionAssembler:
             total_population=int(total_population),
             warnings=warnings,
         )
-        return result
 
     def _merge_town_layers(self):
         """Merge layers from all towns into regional layers."""
         layer_names = [
-            "RoadCenterLine", "Parcel", "BuildingFootprint",
-            "SiteStructureAddressPoint", "FireStationPoint", "PoliceStationPoint",
-            "EmsStationPoint", "HospitalPoint", "FireZonePolygon", "PoliceZonePolygon",
-            "EmsZonePolygon", "FireRunCard", "PoliceRunCard", "EmsRunCard",
+            "RoadCenterLine",
+            "Parcel",
+            "BuildingFootprint",
+            "SiteStructureAddressPoint",
+            "FireStationPoint",
+            "PoliceStationPoint",
+            "EmsStationPoint",
+            "HospitalPoint",
+            "FireZonePolygon",
+            "PoliceZonePolygon",
+            "EmsZonePolygon",
+            "FireRunCard",
+            "PoliceRunCard",
+            "EmsRunCard",
         ]
 
         for layer_name in layer_names:
@@ -296,7 +314,7 @@ class RegionAssembler:
         arterial_lines = []
         rail_lines = []
 
-        connected_towns = set([town_pairs[0][0].name, town_pairs[0][1].name])
+        connected_towns = {town_pairs[0][0].name, town_pairs[0][1].name}
         highway_count = 0
         arterial_count = 0
         rail_count = 0
@@ -312,41 +330,47 @@ class RegionAssembler:
 
             if dist > self.region_spec.connector_config.highway_spacing_km * 1000:
                 # Long-distance: highway
-                highway_lines.append({
-                    "connector_id": f"HWY{highway_count:03d}",
-                    "connector_type": "highway",
-                    "town_from": t1.name,
-                    "town_to": t2.name,
-                    "length_m": dist,
-                    "geometry": line,
-                })
+                highway_lines.append(
+                    {
+                        "connector_id": f"HWY{highway_count:03d}",
+                        "connector_type": "highway",
+                        "town_from": t1.name,
+                        "town_to": t2.name,
+                        "length_m": dist,
+                        "geometry": line,
+                    }
+                )
                 highway_count += 1
                 connected_towns.add(t1.name)
                 connected_towns.add(t2.name)
             elif not (t1_connected and t2_connected):
                 # Medium-distance: arterial
-                arterial_lines.append({
-                    "connector_id": f"ART{arterial_count:03d}",
-                    "connector_type": "arterial",
-                    "town_from": t1.name,
-                    "town_to": t2.name,
-                    "length_m": dist,
-                    "geometry": line,
-                })
+                arterial_lines.append(
+                    {
+                        "connector_id": f"ART{arterial_count:03d}",
+                        "connector_type": "arterial",
+                        "town_from": t1.name,
+                        "town_to": t2.name,
+                        "length_m": dist,
+                        "geometry": line,
+                    }
+                )
                 arterial_count += 1
                 connected_towns.add(t1.name)
                 connected_towns.add(t2.name)
             else:
                 # Already connected: optional rail
                 if self.rng.random() < 0.3:
-                    rail_lines.append({
-                        "connector_id": f"RAIL{rail_count:03d}",
-                        "connector_type": "rail",
-                        "town_from": t1.name,
-                        "town_to": t2.name,
-                        "length_m": dist,
-                        "geometry": line,
-                    })
+                    rail_lines.append(
+                        {
+                            "connector_id": f"RAIL{rail_count:03d}",
+                            "connector_type": "rail",
+                            "town_from": t1.name,
+                            "town_to": t2.name,
+                            "length_m": dist,
+                            "geometry": line,
+                        }
+                    )
                     rail_count += 1
 
         if highway_lines:
@@ -358,13 +382,11 @@ class RegionAssembler:
                 arterial_lines, crs=self.region_spec.crs
             )
         if rail_lines:
-            connectors["RegionalRail"] = gpd.GeoDataFrame(
-                rail_lines, crs=self.region_spec.crs
-            )
+            connectors["RegionalRail"] = gpd.GeoDataFrame(rail_lines, crs=self.region_spec.crs)
 
         return connectors
 
-    def _harmonize_boundaries(self) -> Optional[BoundaryLayers]:
+    def _harmonize_boundaries(self) -> BoundaryLayers | None:
         """
         Harmonize service boundaries across towns into regional boundaries.
 
@@ -375,33 +397,40 @@ class RegionAssembler:
         extents = [t.extent for t in self.towns]
         regional_extent = unary_union(extents)
 
-        provisioning = gpd.GeoDataFrame([{
-            "NGUID": make_nguid(self.region_spec.name, "prov", 1),
-            "Name": f"{self.region_spec.name} Regional Provisioning",
-            "ServiceURN": SERVICE_URN["psap"],
-            "State": "REGIONAL",
-            "County": "REGIONAL",
-            "DateUpdate": "2026-01-01",
-            "DataSource": "SYNTHETIC",
-            "Disclaimer": "SYNTHETIC DATA",
-            "geometry": regional_extent,
-        }], crs=self.region_spec.crs)
+        provisioning = gpd.GeoDataFrame(
+            [
+                {
+                    "NGUID": make_nguid(self.region_spec.name, "prov", 1),
+                    "Name": f"{self.region_spec.name} Regional Provisioning",
+                    "ServiceURN": SERVICE_URN["psap"],
+                    "State": "REGIONAL",
+                    "County": "REGIONAL",
+                    "DateUpdate": "2026-01-01",
+                    "DataSource": "SYNTHETIC",
+                    "Disclaimer": "SYNTHETIC DATA",
+                    "geometry": regional_extent,
+                }
+            ],
+            crs=self.region_spec.crs,
+        )
 
         # Regional PSAP: one PSAP per town, merged into regional layer
         psap_features = []
         for i, town in enumerate(self.towns):
-            psap_features.append({
-                "NGUID": make_nguid(self.region_spec.name, "psap", i + 1),
-                "Name": f"{town.name} Regional PSAP",
-                "ServiceURN": SERVICE_URN["psap"],
-                "State": "REGIONAL",
-                "County": "REGIONAL",
-                "DateUpdate": "2026-01-01",
-                "DataSource": "SYNTHETIC",
-                "Disclaimer": "SYNTHETIC DATA",
-                "town_served": town.name,
-                "geometry": town.extent,
-            })
+            psap_features.append(
+                {
+                    "NGUID": make_nguid(self.region_spec.name, "psap", i + 1),
+                    "Name": f"{town.name} Regional PSAP",
+                    "ServiceURN": SERVICE_URN["psap"],
+                    "State": "REGIONAL",
+                    "County": "REGIONAL",
+                    "DateUpdate": "2026-01-01",
+                    "DataSource": "SYNTHETIC",
+                    "Disclaimer": "SYNTHETIC DATA",
+                    "town_served": town.name,
+                    "geometry": town.extent,
+                }
+            )
 
         psap = gpd.GeoDataFrame(psap_features, crs=self.region_spec.crs)
 
@@ -438,7 +467,7 @@ class RegionAssembler:
             ems=ems,
         )
 
-    def _build_regional_routing_graph(self) -> Optional[nx.Graph]:
+    def _build_regional_routing_graph(self) -> nx.Graph | None:
         """
         Build a unified regional routing graph connecting all town street networks
         via connector infrastructure.
@@ -472,11 +501,17 @@ class RegionAssembler:
                     dist = Point(p1).distance(Point(p2))
                     G.add_node(p1, x=p1[0], y=p1[1], town=town.name)
                     G.add_node(p2, x=p2[0], y=p2[1], town=town.name)
-                    G.add_edge(p1, p2, length=dist, town=town.name, road_class=row.get("RoadClass", "LOCAL"))
+                    G.add_edge(
+                        p1,
+                        p2,
+                        length=dist,
+                        town=town.name,
+                        road_class=row.get("RoadClass", "LOCAL"),
+                    )
 
         # Add connector edges between town networks
         connector_layers = [
-            ("RegionalHighway", "highway", 65.0),   # mph
+            ("RegionalHighway", "highway", 65.0),  # mph
             ("RegionalArterial", "arterial", 45.0),
             ("RegionalRail", "rail", 50.0),
         ]
@@ -503,12 +538,18 @@ class RegionAssembler:
 
                 if start_node is not None and end_node is not None:
                     dist = start_pt.distance(end_pt)
-                    G.add_edge(start_node, end_node, length=dist, town="REGIONAL",
-                               road_class=road_class, speed_mph=speed_mph)
+                    G.add_edge(
+                        start_node,
+                        end_node,
+                        length=dist,
+                        town="REGIONAL",
+                        road_class=road_class,
+                        speed_mph=speed_mph,
+                    )
 
         return G if len(G.nodes) > 0 else None
 
-    def _find_nearest_node(self, G: nx.Graph, pt: Point) -> Optional[tuple]:
+    def _find_nearest_node(self, G: nx.Graph, pt: Point) -> tuple | None:
         """Find the nearest node in graph G to point pt."""
         if len(G.nodes) == 0:
             return None
@@ -550,27 +591,57 @@ class RegionAssembler:
         from .export.geopackage import export_geopackage
 
         # Build a minimal spec for export
-        spec = TownSpec.model_validate({
-            "extent": {
-                "minx": min(t.extent.bounds[0] for t in self.towns),
-                "miny": min(t.extent.bounds[1] for t in self.towns),
-                "maxx": max(t.extent.bounds[2] for t in self.towns),
-                "maxy": max(t.extent.bounds[3] for t in self.towns),
-            },
-            "street_hierarchy": {
-                "arterial": {"road_class": "SH", "speed_mph": 55},
-                "collector": {"road_class": "CO", "speed_mph": 35},
-                "local": {"road_class": "LO", "speed_mph": 25},
-                "cul_de_sac": {"road_class": "LO", "speed_mph": 15},
-            },
-            "zoning": {
-                "residential": {"proportion": 0.65, "min_parcel_sqm": 400, "max_parcel_sqm": 2000, "setback_m": 6, "building_coverage": 0.35, "floors": [1, 2]},
-                "commercial": {"proportion": 0.20, "min_parcel_sqm": 800, "max_parcel_sqm": 5000, "setback_m": 10, "building_coverage": 0.5, "floors": [1, 2, 3]},
-                "industrial": {"proportion": 0.10, "min_parcel_sqm": 2000, "max_parcel_sqm": 20000, "setback_m": 15, "building_coverage": 0.4, "floors": [1]},
-                "civic": {"proportion": 0.05, "min_parcel_sqm": 1000, "max_parcel_sqm": 10000, "setback_m": 10, "building_coverage": 0.4, "floors": [1, 2]},
-            },
-            "crs": {"projected": self.region_spec.crs, "geographic": "EPSG:4326"},
-        })
+        spec = TownSpec.model_validate(
+            {
+                "extent": {
+                    "minx": min(t.extent.bounds[0] for t in self.towns),
+                    "miny": min(t.extent.bounds[1] for t in self.towns),
+                    "maxx": max(t.extent.bounds[2] for t in self.towns),
+                    "maxy": max(t.extent.bounds[3] for t in self.towns),
+                },
+                "street_hierarchy": {
+                    "arterial": {"road_class": "SH", "speed_mph": 55},
+                    "collector": {"road_class": "CO", "speed_mph": 35},
+                    "local": {"road_class": "LO", "speed_mph": 25},
+                    "cul_de_sac": {"road_class": "LO", "speed_mph": 15},
+                },
+                "zoning": {
+                    "residential": {
+                        "proportion": 0.65,
+                        "min_parcel_sqm": 400,
+                        "max_parcel_sqm": 2000,
+                        "setback_m": 6,
+                        "building_coverage": 0.35,
+                        "floors": [1, 2],
+                    },
+                    "commercial": {
+                        "proportion": 0.20,
+                        "min_parcel_sqm": 800,
+                        "max_parcel_sqm": 5000,
+                        "setback_m": 10,
+                        "building_coverage": 0.5,
+                        "floors": [1, 2, 3],
+                    },
+                    "industrial": {
+                        "proportion": 0.10,
+                        "min_parcel_sqm": 2000,
+                        "max_parcel_sqm": 20000,
+                        "setback_m": 15,
+                        "building_coverage": 0.4,
+                        "floors": [1],
+                    },
+                    "civic": {
+                        "proportion": 0.05,
+                        "min_parcel_sqm": 1000,
+                        "max_parcel_sqm": 10000,
+                        "setback_m": 10,
+                        "building_coverage": 0.4,
+                        "floors": [1, 2],
+                    },
+                },
+                "crs": {"projected": self.region_spec.crs, "geographic": "EPSG:4326"},
+            }
+        )
 
         export_geopackage(
             layers=all_layers,
@@ -580,11 +651,15 @@ class RegionAssembler:
         )
 
         # Write extra layers not in NENA_LAYER_ORDER (connectors, prefixed town layers)
-        from .export.geopackage import NENA_LAYER_ORDER
         import pyogrio
 
-        extra_layers = {name: gdf for name, gdf in all_layers.items()
-                        if name not in NENA_LAYER_ORDER and len(gdf) > 0}
+        from .export.geopackage import NENA_LAYER_ORDER
+
+        extra_layers = {
+            name: gdf
+            for name, gdf in all_layers.items()
+            if name not in NENA_LAYER_ORDER and len(gdf) > 0
+        }
 
         if extra_layers:
             for layer_name, gdf in extra_layers.items():

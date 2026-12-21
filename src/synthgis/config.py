@@ -7,17 +7,17 @@ All configuration is loaded from YAML and validated at startup.
 from __future__ import annotations
 
 from datetime import datetime
-from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 from pydantic_yaml import parse_yaml_file_as
 
 
-class RoadClass(str, Enum):
+class RoadClass(StrEnum):
     """NENA RoadClass domain values (Kansas 13-tier RDCLASS)."""
+
     INTERSTATE = "I"
     US_HIGHWAY = "US"
     STATE_HIGHWAY = "SH"
@@ -34,47 +34,53 @@ class RoadClass(str, Enum):
     OTHER = "OT"
 
 
-class Parity(str, Enum):
+class Parity(StrEnum):
     """NENA address parity domain values."""
+
     EVEN = "E"
     ODD = "O"
     BOTH = "B"
     ZERO = "Z"
 
 
-class OneWay(str, Enum):
+class OneWay(StrEnum):
     """NENA OneWay domain values."""
+
     BOTH = "B"
     FROM_TO = "FT"
     TO_FROM = "TF"
 
 
-class PlaceType(str, Enum):
+class PlaceType(StrEnum):
     """NENA SiteStructureAddressPoint PlaceType."""
+
     SITE = "S"
     STRUCTURE = "ST"
     BUILDING = "B"
     UNIT = "U"
 
 
-class Placement(str, Enum):
+class Placement(StrEnum):
     """NENA SiteStructureAddressPoint Placement."""
+
     CENTROID = "CEN"
     ENTRANCE = "ENT"
     STRUCTURE = "STR"
     PARCEL = "PAR"
 
 
-class Classification(str, Enum):
+class Classification(StrEnum):
     """NENA road functional classification."""
+
     PRIMARY = "Primary"
     SECONDARY = "Secondary"
     TERTIARY = "Tertiary"
     UNIMPROVED = "Unimproved"
 
 
-class SegmentType(str, Enum):
+class SegmentType(StrEnum):
     """NENA street segment type."""
+
     OTHER_CENTERLINE = "OTHER CENTERLINE"
     BRIDGE_OVERPASS = "BRIDGE/OVERPASS"
     INTERSTATE = "INTERSTATE"
@@ -82,8 +88,9 @@ class SegmentType(str, Enum):
     HOV = "HOV"
 
 
-class SurfaceType(str, Enum):
+class SurfaceType(StrEnum):
     """Road surface type."""
+
     ASPHALT = "ASPHALT"
     GRAVEL = "GRAVEL"
     DIRT = "DIRT"
@@ -92,8 +99,9 @@ class SurfaceType(str, Enum):
     PROPOSED = "PROPOSED"
 
 
-class SiteClass(str, Enum):
+class SiteClass(StrEnum):
     """NENA SITECLASS codes (700-series)."""
+
     RESIDENTIAL = "700"
     INDUSTRIAL = "710"
     COMMERCIAL = "720"
@@ -111,8 +119,9 @@ class SiteClass(str, Enum):
     WATER = "850"
 
 
-class UnitType(str, Enum):
+class UnitType(StrEnum):
     """NENA unit/subaddress type."""
+
     APT = "APT"
     STE = "STE"
     LOT = "LOT"
@@ -123,14 +132,16 @@ class UnitType(str, Enum):
     FLR = "FLR"
 
 
-class AddressStatus(str, Enum):
+class AddressStatus(StrEnum):
     """Address point lifecycle status."""
+
     CURRENT = "Current"
     RETIRED = "Retired"
 
 
-class PlaceName(str, Enum):
+class PlaceName(StrEnum):
     """Municipality/place names for unincorporated communities."""
+
     SUPPLY = "Supply"
     CHAMPLAIN = "Champlain"
     HUSTLE = "Hustle"
@@ -149,8 +160,11 @@ class PlaceName(str, Enum):
 
 class EsnPsapMsagConfig(BaseModel):
     """Emergency service numbering configuration for 9-1-1."""
+
     esn_county_wide: str = Field(default="243", description="County-wide ESN")
-    esn_list: list[str] = Field(default_factory=lambda: ["243", "244", "245"], description="All ESNs in county")
+    esn_list: list[str] = Field(
+        default_factory=lambda: ["243", "244", "245"], description="All ESNs in county"
+    )
     psap_count: int = Field(default=3, ge=1, le=10, description="Number of PSAPs")
     msag_communities: list[str] = Field(
         default_factory=lambda: ["Tappahannock", "Dunnsville", "Loretto", "Caret", "Bowling Green"],
@@ -158,36 +172,40 @@ class EsnPsapMsagConfig(BaseModel):
     )
 
 
-class LandUseType(str, Enum):
+class LandUseType(StrEnum):
     """NENA/ALX land use classification (LANDCODE/LANDDESC)."""
+
     # Residential (Alexandria: CONDO GARDEN 23%, DETACHED HOUSE 19%, etc.)
-    CONDO_GARDEN = "701"      # Condominium (Garden)
-    DETACHED_HOUSE = "702"    # Detached House
-    CONDO_HI_RISE = "703"     # Condominium (High-Rise)
-    ROW_TOWNHOUSE = "704"     # Row/Townhouse
-    SEMI_DETACHED = "705"     # Semi-Detached
-    CONDO_TOWNHOUSE = "706"   # Condominium (Townhouse)
-    CONDO_MASTER_CARD = "707" # Condominium Master Card
-    VACANT_RESIDENTIAL = "708"# Vacant Residential
-    VACANT_COMMERCIAL = "709" # Vacant Commercial
+    CONDO_GARDEN = "701"  # Condominium (Garden)
+    DETACHED_HOUSE = "702"  # Detached House
+    CONDO_HI_RISE = "703"  # Condominium (High-Rise)
+    ROW_TOWNHOUSE = "704"  # Row/Townhouse
+    SEMI_DETACHED = "705"  # Semi-Detached
+    CONDO_TOWNHOUSE = "706"  # Condominium (Townhouse)
+    CONDO_MASTER_CARD = "707"  # Condominium Master Card
+    VACANT_RESIDENTIAL = "708"  # Vacant Residential
+    VACANT_COMMERCIAL = "709"  # Vacant Commercial
     # Commercial
-    GENERAL_COMMERCIAL = "720" # General Commercial
-    OFFICE = "721"             # Office
+    GENERAL_COMMERCIAL = "720"  # General Commercial
+    OFFICE = "721"  # Office
     RETAIL_RESTAURANT = "722"  # Retail/Restaurant
     # Civic/Public
     PARKS_PLAYGROUNDS = "730"  # Parks/Playgrounds
-    CHURCHES = "731"           # Churches
-    SCHOOLS = "732"            # Schools
-    CHARITABLE = "733"         # Charitable
+    CHURCHES = "731"  # Churches
+    SCHOOLS = "732"  # Schools
+    CHARITABLE = "733"  # Charitable
     # Industrial
-    INDUSTRIAL = "710"         # Industrial
+    INDUSTRIAL = "710"  # Industrial
     # Other
-    OTHER = "840"              # Other
+    OTHER = "840"  # Other
 
 
 class CRSConfig(BaseModel):
     """Coordinate Reference System configuration."""
-    projected: str = Field(default="EPSG:2263", description="Projected CRS for generation (e.g., State Plane)")
+
+    projected: str = Field(
+        default="EPSG:2263", description="Projected CRS for generation (e.g., State Plane)"
+    )
     geographic: str = Field(default="EPSG:4326", description="Geographic CRS for export (WGS84)")
 
     @field_validator("projected", "geographic")
@@ -211,6 +229,7 @@ class CRSConfig(BaseModel):
 
 class ExtentConfig(BaseModel):
     """Bounding box in projected CRS coordinates."""
+
     minx: float
     maxx: float
     miny: float
@@ -239,8 +258,11 @@ class ExtentConfig(BaseModel):
 
 class StreetHierarchyLevelConfig(BaseModel):
     """Configuration for one level of street hierarchy."""
+
     target_length_km: float = Field(default=0.0, ge=0, description="Target total length in km")
-    spacing_m: float = Field(default=50.0, gt=0, description="Typical spacing between parallel streets")
+    spacing_m: float = Field(
+        default=50.0, gt=0, description="Typical spacing between parallel streets"
+    )
     road_class: RoadClass
     speed_mph: int = Field(ge=5, le=80)
     lanes: int = Field(default=2, ge=1, le=6)
@@ -249,6 +271,7 @@ class StreetHierarchyLevelConfig(BaseModel):
 
 class StreetHierarchyConfig(BaseModel):
     """Complete street hierarchy configuration."""
+
     arterial: StreetHierarchyLevelConfig
     collector: StreetHierarchyLevelConfig
     local: StreetHierarchyLevelConfig
@@ -269,6 +292,7 @@ class StreetHierarchyConfig(BaseModel):
 
 class ZoningTypeConfig(BaseModel):
     """Configuration for one land use zone type."""
+
     proportion: float = Field(ge=0, le=1)
     min_parcel_sqm: float = Field(gt=0)
     max_parcel_sqm: float = Field(gt=0)
@@ -278,7 +302,7 @@ class ZoningTypeConfig(BaseModel):
     building_type_weights: dict[str, float] | None = Field(
         default=None,
         description="Relative weights for building_type choice in this zone "
-                    "(e.g. residential: {house: 6, apartment: 2}); null = uniform over the default type list",
+        "(e.g. residential: {house: 6, apartment: 2}); null = uniform over the default type list",
     )
 
     @field_validator("max_parcel_sqm")
@@ -325,6 +349,7 @@ class ZoningTypeConfig(BaseModel):
 
 class ZoningConfig(BaseModel):
     """Land use zoning configuration."""
+
     residential: ZoningTypeConfig
     commercial: ZoningTypeConfig
     industrial: ZoningTypeConfig
@@ -332,7 +357,7 @@ class ZoningConfig(BaseModel):
 
     @field_validator("residential", "commercial", "industrial", "civic", mode="after")
     @classmethod
-    def proportions_sum_to_one(cls, v: ZoningTypeConfig, info) -> ZoningTypeConfig:
+    def proportions_sum_to_one(cls, v: ZoningTypeConfig, _info) -> ZoningTypeConfig:
         """Validate that zoning proportions sum to 1.0 (mode="after" stub).
 
         The actual validation is deferred to ``validate_proportions`` which
@@ -367,19 +392,21 @@ class ZoningConfig(BaseModel):
 
 class HydrologyConfig(BaseModel):
     """Hydrology (water features) configuration."""
+
     enabled: bool = True
     stream_count: int = Field(default=1, ge=0, le=5)
     min_width_m: float = Field(default=10, gt=0)
     max_width_m: float = Field(default=50, gt=0)
 
 
-class AddressingScheme(str, Enum):
+class AddressingScheme(StrEnum):
     """Address range assignment scheme used for synthetic house numbering.
 
     GRID_QUADRANT: quadrant-based numbering from the town center.
     MILE_MARKER: milepost-based numbering along centerlines.
     SEQUENTIAL: simple sequential numbering.
     """
+
     GRID_QUADRANT = "grid_quadrant"
     MILE_MARKER = "mile_marker"
     SEQUENTIAL = "sequential"
@@ -387,6 +414,7 @@ class AddressingScheme(str, Enum):
 
 class AddressingConfig(BaseModel):
     """Address range and point configuration."""
+
     scheme: AddressingScheme = AddressingScheme.GRID_QUADRANT
     quadrant_origin: Literal["center", "sw", "nw", "se", "ne"] = "center"
     base_interval: int = Field(default=100, ge=10, le=1000)
@@ -395,6 +423,7 @@ class AddressingConfig(BaseModel):
 
 class SchoolConfig(BaseModel):
     """Configuration for school layer generation."""
+
     enabled: bool = True
     count_per_zone: int = Field(default=1, ge=0, le=10)
     min_students: int = Field(default=100, ge=1)
@@ -403,6 +432,7 @@ class SchoolConfig(BaseModel):
 
 class OperationalConfig(BaseModel):
     """Operational layers (CAD/Dispatch) configuration."""
+
     psap_count: int = Field(default=1, ge=1, le=5)
     fire_stations: int = Field(default=2, ge=1, le=10)
     police_stations: int = Field(default=1, ge=1, le=10)
@@ -414,25 +444,37 @@ class OperationalConfig(BaseModel):
 
 class TerrainConfig(BaseModel):
     """Terrain & DEM configuration (see synthgis.terrain.TerrainModel)."""
-    dem_path: str | None = Field(default=None, description="Path to input DEM (GeoTIFF); null = flat terrain")
-    max_grade_pct: float = Field(default=8.0, ge=0, description="Maximum street grade (%); 0 = no constraint")
+
+    dem_path: str | None = Field(
+        default=None, description="Path to input DEM (GeoTIFF); null = flat terrain"
+    )
+    max_grade_pct: float = Field(
+        default=8.0, ge=0, description="Maximum street grade (%); 0 = no constraint"
+    )
     derive_hydrology_from_dem: bool = Field(
-        default=False, description="Derive streams from DEM flow accumulation (reserved; not yet wired)"
+        default=False,
+        description="Derive streams from DEM flow accumulation (reserved; not yet wired)",
     )
     flow_accum_threshold: int = Field(default=1000, ge=1)
-    slope_threshold_deg: float = Field(default=15.0, ge=0, description="Max slope for development (reserved; not yet wired)")
+    slope_threshold_deg: float = Field(
+        default=15.0, ge=0, description="Max slope for development (reserved; not yet wired)"
+    )
 
 
 class H3Config(BaseModel):
     """H3 spatial indexing configuration (see synthgis.h3_index.H3Indexer)."""
+
     enabled: bool = False
     resolution: int = Field(default=9, ge=0, le=15, description="H3 resolution (9 = ~174m edge)")
     zones_as_h3: bool = Field(default=False, description="Export response zones as H3 cells")
-    isochrones_as_h3: bool = Field(default=False, description="Export isochrones as H3 aggregation (reserved; not yet wired)")
+    isochrones_as_h3: bool = Field(
+        default=False, description="Export isochrones as H3 aggregation (reserved; not yet wired)"
+    )
 
 
 class Buildings3DConfig(BaseModel):
     """3D building generation configuration (NENA-REQ-003.1; --3d CLI flag overrides enabled)."""
+
     enabled: bool = False
     floor_height_m: float = Field(default=3.0, gt=0)
     roof_type_by_zone: dict[str, str] = Field(
@@ -450,6 +492,7 @@ class Buildings3DConfig(BaseModel):
 
 class ServiceEndpointConfig(BaseModel):
     """Host/port for one HTTP service (routing or LoST)."""
+
     enabled: bool = False
     host: str = "0.0.0.0"
     port: int = Field(default=8000, ge=1, le=65535)
@@ -461,6 +504,7 @@ class ServicesConfig(BaseModel):
     Parsed/validated here for completeness; the serve-* CLI flags remain
     authoritative today (no --config option on serve commands yet).
     """
+
     routing: ServiceEndpointConfig = Field(default_factory=lambda: ServiceEndpointConfig(port=8000))
     lost: ServiceEndpointConfig = Field(default_factory=lambda: ServiceEndpointConfig(port=8001))
 
@@ -477,14 +521,26 @@ class MixedUseConfig(BaseModel):
     ``residential_floors``/``commercial_floors`` columns and counted
     accordingly by the population estimator.
     """
+
     enabled: bool = Field(default=False)
-    share: float = Field(default=0.3, ge=0, le=1, description="Fraction of commercial buildings converted to mixed-use")
-    commercial_floors: int = Field(default=1, ge=1, le=5, description="Retail/commercial floors at the base")
-    residential_floors: list[int] = Field(default_factory=lambda: [2, 3, 4], description="Choices for residential floors above the retail base")
+    share: float = Field(
+        default=0.3,
+        ge=0,
+        le=1,
+        description="Fraction of commercial buildings converted to mixed-use",
+    )
+    commercial_floors: int = Field(
+        default=1, ge=1, le=5, description="Retail/commercial floors at the base"
+    )
+    residential_floors: list[int] = Field(
+        default_factory=lambda: [2, 3, 4],
+        description="Choices for residential floors above the retail base",
+    )
 
 
-class FeatureKind(str, Enum):
+class FeatureKind(StrEnum):
     """Named place features placed as building clusters on whole blocks."""
+
     UNIVERSITY = "university"
     INDUSTRIAL_PARK = "industrial_park"
     CORPORATE_CAMPUS = "corporate_campus"
@@ -507,15 +563,33 @@ class FeatureConfig(BaseModel):
     (university) / ``employees`` (workplace features) set the daytime
     occupancy recorded on the feature's buildings.
     """
+
     type: FeatureKind
-    name: str | None = Field(default=None, description="Display name (defaults to a generated '<Town> <Kind>')")
+    name: str | None = Field(
+        default=None, description="Display name (defaults to a generated '<Town> <Kind>')"
+    )
     enabled: bool = Field(default=True)
-    count: int = Field(default=1, ge=1, le=10, description="How many instances of this feature to place")
-    area_sqm: float | None = Field(default=None, gt=0, description="Approximate site area to occupy (whole blocks)")
-    building_count: int | None = Field(default=None, ge=1, description="Number of buildings on the site")
-    floors: list[int] | None = Field(default=None, description="Floor choices for feature buildings (per-kind defaults otherwise)")
-    students: int | None = Field(default=None, ge=0, description="Enrolled students (university); feeds daytime population")
-    employees: int | None = Field(default=None, ge=0, description="Target employees (workplace features); feeds daytime population")
+    count: int = Field(
+        default=1, ge=1, le=10, description="How many instances of this feature to place"
+    )
+    area_sqm: float | None = Field(
+        default=None, gt=0, description="Approximate site area to occupy (whole blocks)"
+    )
+    building_count: int | None = Field(
+        default=None, ge=1, description="Number of buildings on the site"
+    )
+    floors: list[int] | None = Field(
+        default=None,
+        description="Floor choices for feature buildings (per-kind defaults otherwise)",
+    )
+    students: int | None = Field(
+        default=None, ge=0, description="Enrolled students (university); feeds daytime population"
+    )
+    employees: int | None = Field(
+        default=None,
+        ge=0,
+        description="Target employees (workplace features); feeds daytime population",
+    )
 
 
 class PopulationConfig(BaseModel):
@@ -529,13 +603,25 @@ class PopulationConfig(BaseModel):
     the GeoPackage metadata. CLI ``--population-target`` overrides
     ``target``.
     """
-    target: int | None = Field(default=None, gt=0, description="Approximate resident population to generate for")
-    tolerance: float = Field(default=0.15, ge=0, le=0.9, description="Accepted relative deviation from target")
-    auto_scale_extent: bool = Field(default=True, description="Dry-run the parcel/building pipeline and scale the extent toward the target before generating")
+
+    target: int | None = Field(
+        default=None, gt=0, description="Approximate resident population to generate for"
+    )
+    tolerance: float = Field(
+        default=0.15, ge=0, le=0.9, description="Accepted relative deviation from target"
+    )
+    auto_scale_extent: bool = Field(
+        default=True,
+        description=(
+            "Dry-run the parcel/building pipeline and scale the extent "
+            "toward the target before generating"
+        ),
+    )
 
 
 class OutputConfig(BaseModel):
     """Output configuration."""
+
     geopackage: str = "output/synthetic_town.gpkg"
     postgis_dump: str = "output/synthetic_town.sql"
     include_metadata_layer: bool = True
@@ -543,6 +629,7 @@ class OutputConfig(BaseModel):
 
 class MetadataConfig(BaseModel):
     """Metadata for the synthetic town."""
+
     name: str = "Synthville"
     state: str = "SY"
     county: str = "Synthetic County"
@@ -555,6 +642,7 @@ class MetadataConfig(BaseModel):
 
 class TownSpec(BaseModel):
     """Complete town specification — root configuration object."""
+
     metadata: MetadataConfig = Field(default_factory=MetadataConfig)
     crs: CRSConfig = Field(default_factory=CRSConfig)
     extent: ExtentConfig
@@ -592,7 +680,7 @@ class TownSpec(BaseModel):
         return v
 
     @classmethod
-    def from_yaml(cls, path: str | Path) -> "TownSpec":
+    def from_yaml(cls, path: str | Path) -> TownSpec:
         """Load and validate town specification from YAML file."""
         return parse_yaml_file_as(cls, path)
 
@@ -604,6 +692,7 @@ class TownSpec(BaseModel):
         enum tags that the YAML loader rejects).
         """
         import yaml
+
         with open(path, "w") as f:
             yaml.dump(self.model_dump(mode="json"), f, sort_keys=False, default_flow_style=False)
 

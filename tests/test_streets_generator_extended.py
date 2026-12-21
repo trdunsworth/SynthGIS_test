@@ -7,73 +7,112 @@ assignment, and topology cleaning integration.
 
 from __future__ import annotations
 
-from shapely.geometry import LineString
-
 import geopandas as gpd
 import pytest
 
 from synthgis.config import (
-    AddressingConfig, AddressingScheme, CRSConfig, ExtentConfig,
-    MetadataConfig, OperationalConfig, OutputConfig,
-    RoadClass, StreetHierarchyConfig, StreetHierarchyLevelConfig,
-    TownSpec, ZoningConfig, ZoningTypeConfig,
+    AddressingConfig,
+    AddressingScheme,
+    CRSConfig,
+    ExtentConfig,
+    MetadataConfig,
+    RoadClass,
+    StreetHierarchyConfig,
+    StreetHierarchyLevelConfig,
+    TownSpec,
+    ZoningConfig,
+    ZoningTypeConfig,
 )
 from synthgis.seeding import SeedState
 from synthgis.streets.generator import StreetNetwork, StreetNetworkGenerator
 
-
 # ─── Fixtures ───────────────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def gen_spec():
     return TownSpec(
         metadata=MetadataConfig(
-            name="GenTown", state="GT", county="Test County",
-            municipality="Genville", nguid_domain="gentest.local",
+            name="GenTown",
+            state="GT",
+            county="Test County",
+            municipality="Genville",
+            nguid_domain="gentest.local",
         ),
         crs=CRSConfig(),
         extent=ExtentConfig(minx=0, maxx=2000, miny=0, maxy=2000),
         street_hierarchy=StreetHierarchyConfig(
             arterial=StreetHierarchyLevelConfig(
-                target_length_km=5, spacing_m=500, road_class=RoadClass.STATE_HIGHWAY, speed_mph=45,
+                target_length_km=5,
+                spacing_m=500,
+                road_class=RoadClass.STATE_HIGHWAY,
+                speed_mph=45,
             ),
             collector=StreetHierarchyLevelConfig(
-                target_length_km=10, spacing_m=200, road_class=RoadClass.COUNTY, speed_mph=35,
+                target_length_km=10,
+                spacing_m=200,
+                road_class=RoadClass.COUNTY,
+                speed_mph=35,
             ),
             local=StreetHierarchyLevelConfig(
-                target_length_km=25, spacing_m=100, road_class=RoadClass.LOCAL, speed_mph=25,
+                target_length_km=25,
+                spacing_m=100,
+                road_class=RoadClass.LOCAL,
+                speed_mph=25,
             ),
             cul_de_sac=StreetHierarchyLevelConfig(
-                target_length_km=2, spacing_m=50, road_class=RoadClass.LOCAL, speed_mph=15,
+                target_length_km=2,
+                spacing_m=50,
+                road_class=RoadClass.LOCAL,
+                speed_mph=15,
             ),
         ),
         zoning=ZoningConfig(
             residential=ZoningTypeConfig(
-                proportion=0.7, min_parcel_sqm=400, max_parcel_sqm=2000,
-                setback_m=6, building_coverage=0.35, floors=[1, 2],
+                proportion=0.7,
+                min_parcel_sqm=400,
+                max_parcel_sqm=2000,
+                setback_m=6,
+                building_coverage=0.35,
+                floors=[1, 2],
             ),
             commercial=ZoningTypeConfig(
-                proportion=0.2, min_parcel_sqm=1000, max_parcel_sqm=10000,
-                setback_m=10, building_coverage=0.5, floors=[1, 3],
+                proportion=0.2,
+                min_parcel_sqm=1000,
+                max_parcel_sqm=10000,
+                setback_m=10,
+                building_coverage=0.5,
+                floors=[1, 3],
             ),
             industrial=ZoningTypeConfig(
-                proportion=0.05, min_parcel_sqm=5000, max_parcel_sqm=50000,
-                setback_m=15, building_coverage=0.6, floors=[1, 2],
+                proportion=0.05,
+                min_parcel_sqm=5000,
+                max_parcel_sqm=50000,
+                setback_m=15,
+                building_coverage=0.6,
+                floors=[1, 2],
             ),
             civic=ZoningTypeConfig(
-                proportion=0.05, min_parcel_sqm=2000, max_parcel_sqm=20000,
-                setback_m=10, building_coverage=0.4, floors=[1, 3],
+                proportion=0.05,
+                min_parcel_sqm=2000,
+                max_parcel_sqm=20000,
+                setback_m=10,
+                building_coverage=0.4,
+                floors=[1, 3],
             ),
         ),
         addressing=AddressingConfig(
-            scheme=AddressingScheme.GRID_QUADRANT, quadrant_origin="center",
-            base_interval=100, parity="even_odd",
+            scheme=AddressingScheme.GRID_QUADRANT,
+            quadrant_origin="center",
+            base_interval=100,
+            parity="even_odd",
         ),
         seed=42,
     )
 
 
 # ─── StreetNetwork dataclass tests ──────────────────────────────────────────
+
 
 def test_street_network_fields():
     assert hasattr(StreetNetwork, "arterials")
@@ -85,6 +124,7 @@ def test_street_network_fields():
 
 
 # ─── Edge case tests ────────────────────────────────────────────────────────
+
 
 def test_generator_small_extent(gen_spec):
     """Very small extent should still produce output without crashing."""
@@ -125,8 +165,9 @@ def test_generator_deterministic_two_seeds(gen_spec):
     n1 = StreetNetworkGenerator(gen_spec, SeedState.from_master(1)).generate()
     n2 = StreetNetworkGenerator(gen_spec, SeedState.from_master(2)).generate()
     # At least some difference expected
-    assert len(n1.combined) != len(n2.combined) or \
-        list(n1.combined["St_Name"]) != list(n2.combined["St_Name"])
+    assert len(n1.combined) != len(n2.combined) or list(n1.combined["St_Name"]) != list(
+        n2.combined["St_Name"]
+    )
 
 
 def test_generator_address_ranges_present(gen_spec):

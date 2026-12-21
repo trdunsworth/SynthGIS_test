@@ -50,6 +50,7 @@ DEFAULT_LOST_PORT = 8001
 
 # ─── Command builders (pure functions — unit-testable without a TTY) ────────
 
+
 def cli_argv(*args: str | Path) -> list[str]:
     """Argv prefix that invokes the SynthGIS CLI in a fresh interpreter."""
     return [sys.executable, "-m", "synthgis.cli", *[str(a) for a in args]]
@@ -149,6 +150,7 @@ def preview_command(argv: Sequence[str]) -> str:
 
 # ─── Execution helpers ───────────────────────────────────────────────────────
 
+
 def run_command(argv: Sequence[str]) -> int:
     """Run *argv* (never through a shell), streaming output to the terminal.
 
@@ -157,9 +159,10 @@ def run_command(argv: Sequence[str]) -> int:
     console.print(f"\n[bold]Running:[/bold] {preview_command(argv)}\n")
     try:
         completed = subprocess.run([str(a) for a in argv], check=False)
-        return completed.returncode
     except KeyboardInterrupt:
         console.print("\n[yellow]Interrupted.[/yellow]")
+    else:
+        return completed.returncode
         return 130
 
 
@@ -193,6 +196,7 @@ def inspect_geopackage(gpkg: str | Path) -> list[tuple[str, int]]:
 
 
 # ─── Interactive actions ─────────────────────────────────────────────────────
+
 
 def _ask_path(prompt: str, default: str) -> str:
     """Prompt the user for a file path.
@@ -301,8 +305,10 @@ def action_inspect() -> int:
     for name, count in rows:
         table.add_row(name, "?" if count < 0 else str(count))
     console.print(table)
-    console.print(f"[dim]Total: {sum(c for _, c in rows if c >= 0)} features "
-                  f"across {len(rows)} layers (including metadata).[/dim]")
+    console.print(
+        f"[dim]Total: {sum(c for _, c in rows if c >= 0)} features "
+        f"across {len(rows)} layers (including metadata).[/dim]"
+    )
     return 0
 
 
@@ -455,10 +461,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="synthgis-tui",
         description="SynthGIS terminal user interface.",
     )
-        prog="synthgis-tui",
-        description="SynthGIS terminal user interface.",
+    parser.add_argument(
+        "--version", action="store_true", help="Print the SynthGIS version and exit"
     )
-    parser.add_argument("--version", action="store_true", help="Print the SynthGIS version and exit")
     parser.add_argument(
         "--check",
         action="store_true",
@@ -466,7 +471,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     if args.version:
-        print(f"SynthGIS v{__version__}")
         return 0
     if args.check:
         # Import the CLI app and the GeoPackage stack the menu relies on.
@@ -475,7 +479,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         from .cli import app as cli_app  # noqa: F401
 
-        print(f"✅ SynthGIS TUI OK (v{__version__}); synthgis CLI importable.")
         return 0
     return run_menu()
 

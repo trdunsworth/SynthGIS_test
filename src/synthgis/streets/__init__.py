@@ -8,10 +8,10 @@ Modules:
 - naming: Fictional street name generation
 """
 
+from .addressing import Parity, assign_address_ranges, interpolate_address_point
 from .generator import StreetNetworkGenerator
-from .topology import clean_topology, split_at_intersections, validate_street_topology
-from .addressing import assign_address_ranges, interpolate_address_point, Parity
 from .naming import StreetNameGenerator
+from .topology import clean_topology, split_at_intersections, validate_street_topology
 
 __all__ = [
     "StreetNetworkGenerator",

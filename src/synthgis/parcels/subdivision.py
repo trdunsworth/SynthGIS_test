@@ -8,15 +8,14 @@ requirements for each land use zone.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
 
 import geopandas as gpd
 import numpy as np
-from shapely.geometry import Polygon, LineString, Point
+from shapely import minimum_rotated_rectangle
+from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import split
-from shapely import make_valid, set_precision, minimum_rotated_rectangle
 
-from ..config import TownSpec, LandUseType, ZoningTypeConfig
+from ..config import LandUseType, TownSpec, ZoningTypeConfig
 from ..seeding import SeedState
 
 # Map zone types to NENA/ALX land use codes (LANDCODE/LANDDESC)
@@ -44,6 +43,7 @@ LAND_USE_MAP = {
 @dataclass(slots=True)
 class ParcelConfig:
     """Configuration for parcel generation per zone."""
+
     zone_type: str
     min_area_sqm: float
     max_area_sqm: float
@@ -53,12 +53,12 @@ class ParcelConfig:
     min_frontage_m: float = 10.0
     max_depth_m: float = 100.0
     # Additional parcel shape constraints
-    min_width_m: float = 8.0          # Minimum parcel width
-    max_aspect_ratio: float = 4.0     # Depth/width ratio
-    corner_premium: bool = False      # Larger corner parcels
+    min_width_m: float = 8.0  # Minimum parcel width
+    max_aspect_ratio: float = 4.0  # Depth/width ratio
+    corner_premium: bool = False  # Larger corner parcels
 
     @classmethod
-    def from_zone_config(cls, zone_config: ZoningTypeConfig, zone_type: str) -> "ParcelConfig":
+    def from_zone_config(cls, zone_config: ZoningTypeConfig, zone_type: str) -> ParcelConfig:
         """Build a ParcelConfig from a ZoningTypeConfig.
 
         Args:
@@ -112,10 +112,13 @@ def subdivide_blocks(
         parcel_id += len(block_parcels)
 
         # Add zone info to parcels
-        land_use = LAND_USE_MAP.get(zone_type, {
-            "land_use_code": LandUseType.OTHER.value,
-            "land_use_desc": "Other",
-        })
+        land_use = LAND_USE_MAP.get(
+            zone_type,
+            {
+                "land_use_code": LandUseType.OTHER.value,
+                "land_use_desc": "Other",
+            },
+        )
         for p in block_parcels:
             p["zone_type"] = zone_type
             p["block_id"] = block.get("block_id", -1)
@@ -125,7 +128,17 @@ def subdivide_blocks(
         all_parcels.extend(block_parcels)
 
     if not all_parcels:
-        return gpd.GeoDataFrame(columns=["geometry", "parcel_id", "zone_type", "block_id", "land_use_code", "land_use_desc"], crs=blocks.crs)
+        return gpd.GeoDataFrame(
+            columns=[
+                "geometry",
+                "parcel_id",
+                "zone_type",
+                "block_id",
+                "land_use_code",
+                "land_use_desc",
+            ],
+            crs=blocks.crs,
+        )
 
     gdf = gpd.GeoDataFrame(all_parcels, crs=blocks.crs)
     gdf["parcel_area"] = gdf.geometry.area
@@ -148,7 +161,9 @@ def _assign_block_zones(
         # Spatial join: assign each block the zone of its centroid
         centroids = blocks.geometry.centroid
         centroids_gdf = gpd.GeoDataFrame(geometry=centroids, crs=blocks.crs)
-        joined = gpd.sjoin(centroids_gdf, zoning[["zone_type", "geometry"]], how="left", predicate="within")
+        joined = gpd.sjoin(
+            centroids_gdf, zoning[["zone_type", "geometry"]], how="left", predicate="within"
+        )
         blocks["zone_type"] = joined["zone_type"].values
     else:
         # Random assignment by proportions
@@ -229,12 +244,14 @@ def _subdivide_single_block(
         if config.min_area_sqm <= area <= config.max_area_sqm:
             # Check frontage/depth constraints
             if _check_frontage_depth(buildable, config):
-                parcels.append({
-                    "geometry": buildable,
-                    "parcel_id": start_id + len(parcels),
-                    "source_block_area": geom.area,
-                    "setback_m": config.setback_m,
-                })
+                parcels.append(
+                    {
+                        "geometry": buildable,
+                        "parcel_id": start_id + len(parcels),
+                        "source_block_area": geom.area,
+                        "setback_m": config.setback_m,
+                    }
+                )
             else:
                 # Split anyway
                 _split_and_recurse(buildable, config, rng, depth)
@@ -245,14 +262,18 @@ def _subdivide_single_block(
             # Too small: try to merge with neighbor (handled at higher level)
             # For now, keep if close to minimum
             if area >= config.min_area_sqm * 0.5:
-                parcels.append({
-                    "geometry": buildable,
-                    "parcel_id": start_id + len(parcels),
-                    "source_block_area": geom.area,
-                    "setback_m": config.setback_m,
-                })
+                parcels.append(
+                    {
+                        "geometry": buildable,
+                        "parcel_id": start_id + len(parcels),
+                        "source_block_area": geom.area,
+                        "setback_m": config.setback_m,
+                    }
+                )
 
-    def _split_and_recurse(geom: Polygon, config: ParcelConfig, rng: np.random.Generator, depth: int) -> None:
+    def _split_and_recurse(
+        geom: Polygon, config: ParcelConfig, rng: np.random.Generator, depth: int
+    ) -> None:
         """Split polygon along longest axis and recurse."""
         # Get minimum rotated rectangle to find orientation
         mbr = minimum_rotated_rectangle(geom)
@@ -270,22 +291,26 @@ def _subdivide_single_block(
             dx = coords[1][0] - coords[0][0]
             dy = coords[1][1] - coords[0][1]
             # Perpendicular direction
-            split_line = LineString([
-                (mid.x - dy * 1000, mid.y + dx * 1000),
-                (mid.x + dy * 1000, mid.y - dx * 1000),
-            ])
+            split_line = LineString(
+                [
+                    (mid.x - dy * 1000, mid.y + dx * 1000),
+                    (mid.x + dy * 1000, mid.y - dx * 1000),
+                ]
+            )
         else:
             # Long side is coords[1]-coords[2]
             mid = LineString([coords[1], coords[2]]).centroid
             dx = coords[2][0] - coords[1][0]
             dy = coords[2][1] - coords[1][1]
-            split_line = LineString([
-                (mid.x - dy * 1000, mid.y + dx * 1000),
-                (mid.x + dy * 1000, mid.y - dx * 1000),
-            ])
+            split_line = LineString(
+                [
+                    (mid.x - dy * 1000, mid.y + dx * 1000),
+                    (mid.x + dy * 1000, mid.y - dx * 1000),
+                ]
+            )
 
         # Add small random offset to split line
-        offset = rng.uniform(-0.1, 0.1) * max(side1, side2)
+        rng.uniform(-0.1, 0.1) * max(side1, side2)
         # (Simplified: just use the line as-is)
 
         try:
@@ -296,12 +321,14 @@ def _subdivide_single_block(
         except Exception:
             # Split failed, keep as-is if reasonable
             if geom.area >= config.min_area_sqm * 0.5:
-                parcels.append({
-                    "geometry": geom,
-                    "parcel_id": start_id + len(parcels),
-                    "source_block_area": geom.area,
-                    "setback_m": config.setback_m,
-                })
+                parcels.append(
+                    {
+                        "geometry": geom,
+                        "parcel_id": start_id + len(parcels),
+                        "source_block_area": geom.area,
+                        "setback_m": config.setback_m,
+                    }
+                )
 
     _recurse(block_geom)
     return parcels

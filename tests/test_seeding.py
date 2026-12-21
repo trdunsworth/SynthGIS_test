@@ -14,8 +14,8 @@ import pytest
 
 from synthgis.seeding import SeedState, make_nguid, parse_nguid
 
-
 # ─── SeedState.from_master tests ────────────────────────────────────────────
+
 
 def test_seed_state_from_master_with_seed():
     state = SeedState.from_master(42)
@@ -44,16 +44,29 @@ def test_seed_state_substreams_different_seeds():
 
 def test_seed_state_modules_covered():
     expected_modules = {
-        "boundaries", "hydrology",
-        "streets.arterial", "streets.collector", "streets.local",
-        "streets.addressing", "streets.naming",
-        "parcels.tessellation", "parcels.subdivision", "parcels.zoning",
-        "buildings.footprints", "buildings.subaddress", "buildings.3d",
+        "boundaries",
+        "hydrology",
+        "streets.arterial",
+        "streets.collector",
+        "streets.local",
+        "streets.addressing",
+        "streets.naming",
+        "parcels.tessellation",
+        "parcels.subdivision",
+        "parcels.zoning",
+        "buildings.footprints",
+        "buildings.subaddress",
+        "buildings.3d",
         "schools",
         "address_points",
-        "operational.stations", "operational.zones", "operational.run_cards",
-        "routing", "terrain", "validation",
-        "features.generate", "demographics.calibrate",
+        "operational.stations",
+        "operational.zones",
+        "operational.run_cards",
+        "routing",
+        "terrain",
+        "validation",
+        "features.generate",
+        "demographics.calibrate",
         "operational.hydrants",
         "operational.signals",
         "operational.driveways",
@@ -63,6 +76,7 @@ def test_seed_state_modules_covered():
 
 
 # ─── SeedState.rng tests ────────────────────────────────────────────────────
+
 
 def test_seed_state_rng_returns_generator(seed_state):
     rng = seed_state.rng("boundaries")
@@ -80,12 +94,12 @@ def test_seed_state_rng_isolation(seed_state):
     rng2 = seed_state.rng("streets.arterial")
     # Drawing from one shouldn't affect the other
     vals1 = rng1.random(5)
-    vals2 = rng2.random(5)
+    rng2.random(5)
     vals1_again = rng1.random(5)
     assert not np.array_equal(vals1, vals1_again)
 
 
-def test_seed_state_rng_deterministic(seed_state):
+def test_seed_state_rng_deterministic(_seed_state):
     """Same seed produces same random values."""
     s1 = SeedState.from_master(42)
     s2 = SeedState.from_master(42)
@@ -95,6 +109,7 @@ def test_seed_state_rng_deterministic(seed_state):
 
 
 # ─── SeedState.fork tests ───────────────────────────────────────────────────
+
 
 def test_seed_state_fork_adds_module(seed_state):
     forked = seed_state.fork("new.module")
@@ -112,6 +127,7 @@ def test_seed_state_fork_deterministic():
 
 # ─── SeedState serialization tests ──────────────────────────────────────────
 
+
 def test_seed_state_to_json_from_json(seed_state):
     json_str = seed_state.to_json()
     parsed = json.loads(json_str)
@@ -125,12 +141,14 @@ def test_seed_state_to_json_from_json(seed_state):
 
 # ─── SeedState.contains tests ───────────────────────────────────────────────
 
+
 def test_seed_state_contains(seed_state):
     assert "boundaries" in seed_state
     assert "nonexistent" not in seed_state
 
 
 # ─── make_nguid tests ───────────────────────────────────────────────────────
+
 
 def test_make_nguid_format():
     nguid = make_nguid("test.domain", "rcl", 42)
@@ -145,6 +163,7 @@ def test_make_nguid_padding():
 
 
 # ─── parse_nguid tests ──────────────────────────────────────────────────────
+
 
 def test_parse_nguid_valid():
     parsed = parse_nguid("urn:emergency:uid:gid:test.domain:rcl-000042")

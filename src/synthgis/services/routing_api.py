@@ -13,37 +13,30 @@ Uses NetworkX graph built from SynthGIS street network.
 from __future__ import annotations
 
 import pickle
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
-from typing import List, Optional, Literal
+from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query, Depends
-from pydantic import BaseModel, Field
-from shapely.geometry import Point, LineString, mapping
-import networkx as nx
 import geopandas as gpd
+import networkx as nx
+from fastapi import Depends, FastAPI, HTTPException, Query
+from pydantic import BaseModel, Field
+from shapely.geometry import LineString, Point, mapping
 
 from ..config import TownSpec
 from ..routing import (
-    build_routing_graph, 
-    shortest_path, 
-    drive_time_isochrone, 
-    compute_response_times,
-    TravelMode,
-    TravelProfile,
     DEFAULT_PROFILES,
+    build_routing_graph,
+    drive_time_isochrone,
+    shortest_path,
 )
 from ..routing.traffic import (
-    TrafficPattern,
-    TrafficProfile,
     DEFAULT_TRAFFIC_PROFILES,
-    generate_traffic_scenario,
 )
-from ..export.geopackage import export_geopackage
 from ..streets.generator import StreetNetwork
 
-
 # ─── Request/Response Models ────────────────────────────────────────
+
 
 class Coordinate(BaseModel):
     """A 2D point in the town's projected CRS.
@@ -52,6 +45,7 @@ class Coordinate(BaseModel):
         x: X coordinate in projected CRS.
         y: Y coordinate in projected CRS.
     """
+
     x: float = Field(..., description="X coordinate in projected CRS")
     y: float = Field(..., description="Y coordinate in projected CRS")
 
@@ -60,7 +54,7 @@ class Coordinate(BaseModel):
         return Point(self.x, self.y)
 
 
-class TravelMode(str, Enum):
+class TravelMode(StrEnum):
     """Supported travel modes for routing.
 
     VEHICLE: Motor vehicle routing.
@@ -68,6 +62,7 @@ class TravelMode(str, Enum):
     BICYCLE: Bicycling.
     EMERGENCY: Emergency vehicle routing.
     """
+
     VEHICLE = "vehicle"
     PEDESTRIAN = "pedestrian"
     BICYCLE = "bicycle"
@@ -83,6 +78,7 @@ class RouteRequest(BaseModel):
         mode: Travel mode for routing.
         weight: Edge weight metric ('travel_time' or 'length').
     """
+
     origin: Coordinate
     destination: Coordinate
     mode: TravelMode = TravelMode.VEHICLE
@@ -100,7 +96,8 @@ class RouteResponse(BaseModel):
         weight_used: The weight metric used.
         mode: The travel mode used.
     """
-    path: List[List[float]] = Field(..., description="List of [x, y] coordinates")
+
+    path: list[list[float]] = Field(..., description="List of [x, y] coordinates")
     distance_m: float = Field(..., description="Total path length in meters")
     time_seconds: float = Field(..., description="Total travel time in seconds")
     geometry: dict = Field(..., description="GeoJSON LineString geometry")
@@ -117,6 +114,7 @@ class IsochroneRequest(BaseModel):
         mode: Travel mode for routing.
         weight: Edge weight metric ('travel_time' or 'length').
     """
+
     origin: Coordinate
     max_time_seconds: float = Field(..., description="Maximum travel time in seconds")
     mode: TravelMode = TravelMode.VEHICLE
@@ -133,7 +131,8 @@ class IsochroneResponse(BaseModel):
         node_count: Number of reachable nodes.
         mode: The travel mode used.
     """
-    reachable_nodes: List[List[float]] = Field(..., description="Node coordinates within time")
+
+    reachable_nodes: list[list[float]] = Field(..., description="Node coordinates within time")
     geometry: dict = Field(..., description="GeoJSON Polygon (convex hull of reachable area)")
     max_time_seconds: float
     node_count: int
@@ -149,6 +148,7 @@ class NearestFacilityRequest(BaseModel):
         mode: Travel mode for distance calculation.
         max_results: Maximum number of results to return.
     """
+
     origin: Coordinate
     facility_type: Literal["fire", "police", "ems", "hospital", "all"] = "all"
     mode: TravelMode = TravelMode.EMERGENCY
@@ -166,10 +166,11 @@ class FacilityInfo(BaseModel):
         distance_m: Distance from origin in meters.
         travel_time_seconds: Travel time from origin in seconds.
     """
+
     facility_id: str
     facility_type: str
     name: str
-    coordinates: List[float]
+    coordinates: list[float]
     distance_m: float
     travel_time_seconds: float
 
@@ -180,7 +181,8 @@ class NearestFacilityResponse(BaseModel):
     Attributes:
         facilities: List of facility info objects.
     """
-    facilities: List[FacilityInfo]
+
+    facilities: list[FacilityInfo]
 
 
 class NetworkStatsResponse(BaseModel):
@@ -194,6 +196,7 @@ class NetworkStatsResponse(BaseModel):
         avg_degree: Average node degree.
         is_connected: Whether the graph is connected.
     """
+
     nodes: int
     edges: int
     total_length_km: float
@@ -204,7 +207,8 @@ class NetworkStatsResponse(BaseModel):
 
 # ─── Traffic Simulation Models ────────────────────────────────────
 
-class TrafficPattern(str, Enum):
+
+class TrafficPattern(StrEnum):
     """Traffic pattern types for scenario simulation.
 
     FREE_FLOW: Uncongested free-flow speeds.
@@ -215,6 +219,7 @@ class TrafficPattern(str, Enum):
     WEEKEND: Weekend traffic patterns.
     INCIDENT: Incident-based congestion on specific edges.
     """
+
     FREE_FLOW = "free_flow"
     MORNING_PEAK = "morning_peak"
     EVENING_PEAK = "evening_peak"
@@ -233,10 +238,13 @@ class TrafficScenarioRequest(BaseModel):
         day_type: 'weekday' or 'weekend'.
         incident_edges: List of [u, v, key] edge identifiers for incidents.
     """
+
     scenario: TrafficPattern = TrafficPattern.FREE_FLOW
     hour: int = Field(8, ge=0, le=23)
     day_type: Literal["weekday", "weekend"] = "weekday"
-    incident_edges: List[List[int]] = Field(default=[], description="List of [u, v, key] for incidents")
+    incident_edges: list[list[int]] = Field(
+        default=[], description="List of [u, v, key] for incidents"
+    )
 
 
 class TrafficScenarioResponse(BaseModel):
@@ -249,6 +257,7 @@ class TrafficScenarioResponse(BaseModel):
         edges_updated: Number of edges modified.
         pattern: The pattern name.
     """
+
     scenario: str
     hour: int
     day_type: str
@@ -258,31 +267,32 @@ class TrafficScenarioResponse(BaseModel):
 
 # ─── Application State ────────────────────────────────────────────
 
+
 class RoutingService:
     """Manages the routing graph and associated data."""
-    
+
     def __init__(self):
-        self.graph: Optional[nx.MultiDiGraph] = None
+        self.graph: nx.MultiDiGraph | None = None
         self.stations: dict[str, gpd.GeoDataFrame] = {}
-        self.street_network: Optional[StreetNetwork] = None
-        self.spec: Optional[TownSpec] = None
-        self.crs: Optional[str] = None
+        self.street_network: StreetNetwork | None = None
+        self.spec: TownSpec | None = None
+        self.crs: str | None = None
 
     def load_from_geopackage(self, gpkg_path: str | Path) -> None:
         """Load routing graph and data from GeoPackage."""
         gpkg_path = Path(gpkg_path)
-        
+
         # Load streets
         streets = gpd.read_file(gpkg_path, layer="RoadCenterLine")
         self.crs = streets.crs
-        
+
         # Load stations
         for layer in ["FireStationPoint", "PoliceStationPoint", "EmsStationPoint", "HospitalPoint"]:
             try:
                 self.stations[layer] = gpd.read_file(gpkg_path, layer=layer)
             except Exception:
                 self.stations[layer] = gpd.GeoDataFrame(columns=["geometry"], crs=self.crs)
-        
+
         # Build graph
         # Create a minimal StreetNetwork object with a real primal graph
         # (an empty MultiGraph here would produce a 0-node routing graph)
@@ -299,7 +309,7 @@ class RoutingService:
             graph=primal_graph,
             blocks=gpd.GeoDataFrame(),
         )
-        
+
         # Build routing graph
         # Need spec for speed limits, etc. - create minimal one
         self.graph = build_routing_graph(self.street_network, self._minimal_spec(), None)
@@ -325,26 +335,71 @@ class RoutingService:
     def _minimal_spec(self) -> TownSpec:
         """Create minimal spec for routing (speed limits, etc.)."""
         from ..config import (
-            TownSpec, MetadataConfig, CRSConfig, ExtentConfig,
-            StreetHierarchyConfig, StreetHierarchyLevelConfig,
-            ZoningConfig, ZoningTypeConfig, HydrologyConfig,
-            AddressingConfig, OperationalConfig, OutputConfig
+            AddressingConfig,
+            CRSConfig,
+            ExtentConfig,
+            HydrologyConfig,
+            MetadataConfig,
+            OperationalConfig,
+            OutputConfig,
+            StreetHierarchyConfig,
+            StreetHierarchyLevelConfig,
+            TownSpec,
+            ZoningConfig,
+            ZoningTypeConfig,
         )
+
         return TownSpec(
             metadata=MetadataConfig(),
             crs=CRSConfig(),
             extent=ExtentConfig(minx=0, maxx=10000, miny=0, maxy=10000),
             street_hierarchy=StreetHierarchyConfig(
-                arterial=StreetHierarchyLevelConfig(target_length_km=10, spacing_m=500, road_class="SH", speed_mph=45),
-                collector=StreetHierarchyLevelConfig(target_length_km=20, spacing_m=200, road_class="CO", speed_mph=35),
-                local=StreetHierarchyLevelConfig(target_length_km=50, spacing_m=100, road_class="LO", speed_mph=25),
-                cul_de_sac=StreetHierarchyLevelConfig(max_length_m=150, road_class="LO", speed_mph=15),
+                arterial=StreetHierarchyLevelConfig(
+                    target_length_km=10, spacing_m=500, road_class="SH", speed_mph=45
+                ),
+                collector=StreetHierarchyLevelConfig(
+                    target_length_km=20, spacing_m=200, road_class="CO", speed_mph=35
+                ),
+                local=StreetHierarchyLevelConfig(
+                    target_length_km=50, spacing_m=100, road_class="LO", speed_mph=25
+                ),
+                cul_de_sac=StreetHierarchyLevelConfig(
+                    max_length_m=150, road_class="LO", speed_mph=15
+                ),
             ),
             zoning=ZoningConfig(
-                residential=ZoningTypeConfig(proportion=0.6, min_parcel_sqm=400, max_parcel_sqm=2000, setback_m=6, building_coverage=0.35, floors=[1,2]),
-                commercial=ZoningTypeConfig(proportion=0.2, min_parcel_sqm=1000, max_parcel_sqm=10000, setback_m=10, building_coverage=0.5, floors=[1,3]),
-                industrial=ZoningTypeConfig(proportion=0.1, min_parcel_sqm=5000, max_parcel_sqm=50000, setback_m=15, building_coverage=0.6, floors=[1,2]),
-                civic=ZoningTypeConfig(proportion=0.1, min_parcel_sqm=2000, max_parcel_sqm=20000, setback_m=10, building_coverage=0.4, floors=[1,3]),
+                residential=ZoningTypeConfig(
+                    proportion=0.6,
+                    min_parcel_sqm=400,
+                    max_parcel_sqm=2000,
+                    setback_m=6,
+                    building_coverage=0.35,
+                    floors=[1, 2],
+                ),
+                commercial=ZoningTypeConfig(
+                    proportion=0.2,
+                    min_parcel_sqm=1000,
+                    max_parcel_sqm=10000,
+                    setback_m=10,
+                    building_coverage=0.5,
+                    floors=[1, 3],
+                ),
+                industrial=ZoningTypeConfig(
+                    proportion=0.1,
+                    min_parcel_sqm=5000,
+                    max_parcel_sqm=50000,
+                    setback_m=15,
+                    building_coverage=0.6,
+                    floors=[1, 2],
+                ),
+                civic=ZoningTypeConfig(
+                    proportion=0.1,
+                    min_parcel_sqm=2000,
+                    max_parcel_sqm=20000,
+                    setback_m=10,
+                    building_coverage=0.4,
+                    floors=[1, 3],
+                ),
             ),
             hydrology=HydrologyConfig(),
             addressing=AddressingConfig(),
@@ -390,6 +445,7 @@ async def startup_event():
 
 # ─── Health & Info ────────────────────────────────────────────────
 
+
 @app.get("/health")
 def health_check():
     """Return health status of the routing service.
@@ -410,14 +466,11 @@ def health_check():
 def network_stats(service: RoutingService = Depends(get_service)):
     """Get network topology statistics."""
     graph = service.graph
-    total_length = sum(
-        data.get("length", 0) 
-        for _, _, data in graph.edges(data=True)
-    )
-    
+    total_length = sum(data.get("length", 0) for _, _, data in graph.edges(data=True))
+
     components = list(nx.weakly_connected_components(graph))
     degrees = [d for _, d in graph.degree()]
-    
+
     return NetworkStatsResponse(
         nodes=graph.number_of_nodes(),
         edges=graph.number_of_edges(),
@@ -430,38 +483,36 @@ def network_stats(service: RoutingService = Depends(get_service)):
 
 # ─── Routing Endpoints ────────────────────────────────────────────
 
+
 @app.post("/route", response_model=RouteResponse)
 def route(request: RouteRequest, service: RoutingService = Depends(get_service)):
     """Calculate shortest path between two points."""
     # Determine weight attribute based on mode
     weight_attr = f"travel_time_{request.mode.value}"
-    
+
     # Check if weight attribute exists on edges
     sample_edge = next(iter(service.graph.edges(data=True)), None)
     if sample_edge and weight_attr not in sample_edge[2]:
         # Fallback to generic travel_time
         weight_attr = "travel_time_vehicle"
-    
+
     result = shortest_path(
-        service.graph, 
-        request.origin.to_point(), 
-        request.destination.to_point(), 
+        service.graph,
+        request.origin.to_point(),
+        request.destination.to_point(),
         weight_attr,
-        mode=request.mode
+        mode=request.mode,
     )
-    
+
     if result is None:
         raise HTTPException(status_code=404, detail="No path found between points")
-    
+
     coords, cost = result
     line = LineString(coords)
-    
+
     # Calculate distance
-    distance = sum(
-        Point(coords[i]).distance(Point(coords[i+1]))
-        for i in range(len(coords) - 1)
-    )
-    
+    distance = sum(Point(coords[i]).distance(Point(coords[i + 1])) for i in range(len(coords) - 1))
+
     return RouteResponse(
         path=coords,
         distance_m=distance,
@@ -477,30 +528,30 @@ def isochrone(request: IsochroneRequest, service: RoutingService = Depends(get_s
     """Calculate drive-time isochrone (reachable area within time)."""
     # Determine weight attribute based on mode
     weight_attr = f"travel_time_{request.mode.value}"
-    
+
     # Check if weight attribute exists on edges
     sample_edge = next(iter(service.graph.edges(data=True)), None)
     if sample_edge and weight_attr not in sample_edge[2]:
         weight_attr = "travel_time_vehicle"
-    
+
     nodes = drive_time_isochrone(
-        service.graph, 
-        request.origin.to_point(), 
-        request.max_time_seconds, 
+        service.graph,
+        request.origin.to_point(),
+        request.max_time_seconds,
         weight_attr,
-        mode=request.mode
+        mode=request.mode,
     )
-    
+
     if not nodes:
         raise HTTPException(status_code=404, detail="No reachable nodes from origin")
-    
+
     # Create convex hull of reachable nodes
     node_points = [Point(n) for n in nodes]
-    from shapely.ops import unary_union
     from shapely.geometry import MultiPoint
+
     multipoint = MultiPoint(node_points)
     hull = multipoint.convex_hull
-    
+
     return IsochroneResponse(
         reachable_nodes=[list(n) for n in nodes],
         geometry=mapping(hull),
@@ -510,16 +561,18 @@ def isochrone(request: IsochroneRequest, service: RoutingService = Depends(get_s
 
 
 @app.post("/nearest", response_model=NearestFacilityResponse)
-def nearest_facility(request: NearestFacilityRequest, service: RoutingService = Depends(get_service)):
+def nearest_facility(
+    request: NearestFacilityRequest, service: RoutingService = Depends(get_service)
+):
     """Find nearest emergency facilities to a point."""
     origin = request.origin.to_point()
-    
+
     # Determine weight attribute based on mode
     weight_attr = f"travel_time_{request.mode.value}"
     sample_edge = next(iter(service.graph.edges(data=True)), None)
     if sample_edge and weight_attr not in sample_edge[2]:
         weight_attr = "travel_time_vehicle"
-    
+
     # Determine which station layers to search
     layers_to_search = {}
     if request.facility_type == "all":
@@ -534,52 +587,54 @@ def nearest_facility(request: NearestFacilityRequest, service: RoutingService = 
         layer_name = layer_map.get(request.facility_type)
         if layer_name and layer_name in service.stations:
             layers_to_search = {layer_name: service.stations[layer_name]}
-    
+
     all_facilities = []
-    
+
     origin_node = service._nearest_node(origin)
     if origin_node is None:
         return NearestFacilityResponse(facilities=[])
-    
+
     for layer_name, gdf in layers_to_search.items():
         if len(gdf) == 0:
             continue
-        
+
         for _, facility in gdf.iterrows():
             # Calculate travel time
             try:
                 facility_node = service._nearest_node(facility.geometry)
                 if facility_node is None:
                     continue
-                    
+
                 time_sec = nx.shortest_path_length(
-                    service.graph,
-                    origin_node,
-                    facility_node,
-                    weight=weight_attr
+                    service.graph, origin_node, facility_node, weight=weight_attr
                 )
                 distance = origin.distance(facility.geometry)
             except (nx.NetworkXNoPath, AttributeError, TypeError):
                 # Fallback to straight-line
                 distance = origin.distance(facility.geometry)
                 time_sec = distance / 10  # Rough estimate
-            
-            all_facilities.append(FacilityInfo(
-                facility_id=facility.get("NGUID", facility.get("StationNum", "unknown")),
-                facility_type=layer_name.replace("StationPoint", "").replace("Point", "").lower(),
-                name=facility.get("StationName", facility.get("HospitalName", "Unknown")),
-                coordinates=[facility.geometry.x, facility.geometry.y],
-                distance_m=distance,
-                travel_time_seconds=time_sec,
-            ))
-    
+
+            all_facilities.append(
+                FacilityInfo(
+                    facility_id=facility.get("NGUID", facility.get("StationNum", "unknown")),
+                    facility_type=layer_name.replace("StationPoint", "")
+                    .replace("Point", "")
+                    .lower(),
+                    name=facility.get("StationName", facility.get("HospitalName", "Unknown")),
+                    coordinates=[facility.geometry.x, facility.geometry.y],
+                    distance_m=distance,
+                    travel_time_seconds=time_sec,
+                )
+            )
+
     # Sort by travel time
     all_facilities.sort(key=lambda f: f.travel_time_seconds)
-    
-    return NearestFacilityResponse(facilities=all_facilities[:request.max_results])
+
+    return NearestFacilityResponse(facilities=all_facilities[: request.max_results])
 
 
 # ─── Graph Management ─────────────────────────────────────────────
+
 
 @app.post("/graph/load")
 def load_graph(
@@ -589,9 +644,13 @@ def load_graph(
     """Load routing graph from GeoPackage."""
     try:
         service.load_from_geopackage(gpkg_path)
-        return {"status": "loaded", "nodes": len(service.graph), "edges": service.graph.number_of_edges()}
+        return {
+            "status": "loaded",
+            "nodes": len(service.graph),
+            "edges": service.graph.number_of_edges(),
+        }
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Failed to load graph: {e}")
+        raise HTTPException(status_code=400, detail=f"Failed to load graph: {e}") from e
 
 
 @app.post("/graph/save")
@@ -602,9 +661,10 @@ def save_graph(
     """Save routing graph to pickle for fast startup."""
     try:
         service.save_pickle(pickle_path)
-        return {"status": "saved", "path": pickle_path}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to save graph: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to save graph: {e}") from e
+    else:
+        return {"status": "saved", "path": pickle_path}
 
 
 @app.post("/graph/load_pickle")
@@ -615,12 +675,17 @@ def load_pickle(
     """Load routing graph from pickle file."""
     try:
         service.load_from_pickle(pickle_path)
-        return {"status": "loaded", "nodes": len(service.graph), "edges": service.graph.number_of_edges()}
+        return {
+            "status": "loaded",
+            "nodes": len(service.graph),
+            "edges": service.graph.number_of_edges(),
+        }
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Failed to load pickle: {e}")
+        raise HTTPException(status_code=400, detail=f"Failed to load pickle: {e}") from e
 
 
 # ─── Traffic Simulation Endpoints ──────────────────────────────────
+
 
 @app.post("/traffic/scenario", response_model=TrafficScenarioResponse)
 def apply_traffic_scenario(
@@ -629,16 +694,18 @@ def apply_traffic_scenario(
 ):
     """Apply a traffic scenario to the routing graph."""
     try:
-        from ..routing.traffic import generate_traffic_scenario, DEFAULT_TRAFFIC_PROFILES
+        from ..routing.traffic import DEFAULT_TRAFFIC_PROFILES, generate_traffic_scenario
+
         updates = generate_traffic_scenario(
             service.graph,
             scenario=request.scenario.value,
             traffic_profiles=DEFAULT_TRAFFIC_PROFILES,
         )
-        
+
         # Also apply hour-specific traffic if provided
         if request.hour != 8 or request.day_type != "weekday":
             from ..routing.traffic import simulate_traffic
+
             incident_edges = [tuple(e) for e in request.incident_edges]
             updates = simulate_traffic(
                 service.graph,
@@ -647,7 +714,7 @@ def apply_traffic_scenario(
                 day_type=request.day_type,
                 incident_edges=incident_edges,
             )
-        
+
         return TrafficScenarioResponse(
             scenario=request.scenario.value,
             hour=request.hour,
@@ -656,13 +723,12 @@ def apply_traffic_scenario(
             pattern=request.scenario.value,
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to apply traffic scenario: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to apply traffic scenario: {e}") from e
 
 
 @app.get("/traffic/profiles")
 def get_traffic_profiles():
     """Get available traffic profiles."""
-    from ..routing.traffic import DEFAULT_TRAFFIC_PROFILES
     return {
         road_class: {
             "base_speed_mph": profile.base_speed_mph,
@@ -677,7 +743,6 @@ def get_traffic_profiles():
 @app.get("/modes")
 def get_travel_modes():
     """Get available travel modes."""
-    from ..routing import TravelMode, DEFAULT_PROFILES
     return {
         mode.value: {
             "max_speed_mph": profile.max_speed_mph,
@@ -693,11 +758,12 @@ def get_travel_modes():
 
 # ─── Internal Helpers ─────────────────────────────────────────────
 
+
 def _nearest_node(self, point: Point):
     """Find nearest graph node to a point."""
     if not self.graph:
         return None
-    
+
     min_dist = float("inf")
     nearest = None
     for node in self.graph.nodes():
@@ -707,11 +773,13 @@ def _nearest_node(self, point: Point):
             nearest = node
     return nearest
 
+
 # Monkey-patch the service
 RoutingService._nearest_node = _nearest_node
 
 
 # ─── CLI Entry Point ──────────────────────────────────────────────
+
 
 def create_app() -> FastAPI:
     """Factory for creating the FastAPI app (for testing)."""
@@ -720,4 +788,5 @@ def create_app() -> FastAPI:
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(app, host="0.0.0.0", port=8000)

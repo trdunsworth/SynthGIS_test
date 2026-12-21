@@ -16,22 +16,19 @@ Supports:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
-from pathlib import Path
-from typing import Optional
+from enum import StrEnum
 
 import geopandas as gpd
 import numpy as np
-from shapely.geometry import Polygon, box, Point
-from shapely.ops import unary_union
+from shapely.geometry import Polygon, box
 
 from .config import TownSpec
-from .seeding import SeedState, make_nguid
-from .expansion import TownExpander, ExpansionConfig, ExpansionMode, ExpansionProfile
+from .seeding import SeedState
 
 
-class CellState(str, Enum):
+class CellState(StrEnum):
     """Cellular automata cell states representing land use."""
+
     UNDEVELOPED = "undeveloped"
     RESIDENTIAL = "residential"
     COMMERCIAL = "commercial"
@@ -42,34 +39,37 @@ class CellState(str, Enum):
 @dataclass(slots=True)
 class CAConfig:
     """Configuration for cellular automata growth simulation."""
-    grid_size_m: float = 100.0          # Cell size in meters
-    steps: int = 10                     # Number of simulation steps
-    growth_probability: float = 0.3     # Base probability of development
-    min_neighbors: int = 1              # Min developed neighbors to trigger growth
-    max_neighbors: int = 8              # Max developed neighbors before overcrowding
-    street_proximity_bonus: float = 0.2 # Bonus for cells near streets
-    zoning_influence: float = 0.5       # How much zoning affects cell transition
-    residential_weight: float = 0.5     # Relative weight for residential growth
-    commercial_weight: float = 0.3      # Relative weight for commercial growth
-    industrial_weight: float = 0.1      # Relative weight for industrial growth
-    civic_weight: float = 0.1           # Relative weight for civic growth
+
+    grid_size_m: float = 100.0  # Cell size in meters
+    steps: int = 10  # Number of simulation steps
+    growth_probability: float = 0.3  # Base probability of development
+    min_neighbors: int = 1  # Min developed neighbors to trigger growth
+    max_neighbors: int = 8  # Max developed neighbors before overcrowding
+    street_proximity_bonus: float = 0.2  # Bonus for cells near streets
+    zoning_influence: float = 0.5  # How much zoning affects cell transition
+    residential_weight: float = 0.5  # Relative weight for residential growth
+    commercial_weight: float = 0.3  # Relative weight for commercial growth
+    industrial_weight: float = 0.1  # Relative weight for industrial growth
+    civic_weight: float = 0.1  # Relative weight for civic growth
 
 
 @dataclass(slots=True)
 class AgentConfig:
     """Configuration for agent-based growth simulation."""
-    num_developers: int = 5             # Number of developer agents
-    num_households: int = 50            # Number of household agents
-    num_businesses: int = 10            # Number of business agents
-    developer_budget: float = 1e6       # Budget per developer
-    household_income: float = 60000     # Average household income
-    business_capital: float = 500000    # Capital per business
-    land_price_base: float = 100        # Base land price per sq m
+
+    num_developers: int = 5  # Number of developer agents
+    num_households: int = 50  # Number of household agents
+    num_businesses: int = 10  # Number of business agents
+    developer_budget: float = 1e6  # Budget per developer
+    household_income: float = 60000  # Average household income
+    business_capital: float = 500000  # Capital per business
+    land_price_base: float = 100  # Base land price per sq m
 
 
 @dataclass(slots=True)
 class SimulationResult:
     """Result of a growth simulation run."""
+
     success: bool
     steps_completed: int
     final_grid: np.ndarray
@@ -93,8 +93,8 @@ class GrowthSimulator:
         self,
         spec: TownSpec,
         seed_state: SeedState,
-        config: Optional[CAConfig] = None,
-        agent_config: Optional[AgentConfig] = None,
+        config: CAConfig | None = None,
+        agent_config: AgentConfig | None = None,
     ):
         """
         Initialize growth simulator.
@@ -115,9 +115,9 @@ class GrowthSimulator:
     def simulate_ca(
         self,
         town_extent: Polygon,
-        initial_states: Optional[np.ndarray] = None,
-        street_mask: Optional[np.ndarray] = None,
-        zoning_mask: Optional[np.ndarray] = None,
+        initial_states: np.ndarray | None = None,
+        street_mask: np.ndarray | None = None,
+        zoning_mask: np.ndarray | None = None,
     ) -> SimulationResult:
         """
         Run cellular automata growth simulation.
@@ -167,9 +167,8 @@ class GrowthSimulator:
                             if dr == 0 and dc == 0:
                                 continue
                             nr, nc = r + dr, c + dc
-                            if 0 <= nr < rows and 0 <= nc < cols:
-                                if grid[nr, nc] != 0:
-                                    neighbor_count += 1
+                            if 0 <= nr < rows and 0 <= nc < cols and grid[nr, nc] != 0:
+                                neighbor_count += 1
 
                     # Check growth conditions
                     if neighbor_count < self.config.min_neighbors:
@@ -193,7 +192,7 @@ class GrowthSimulator:
                         self.config.civic_weight,
                     ]
                     if 1 <= zone <= len(zone_weights):
-                        prob *= (1.0 + self.config.zoning_influence * zone_weights[zone - 1])
+                        prob *= 1.0 + self.config.zoning_influence * zone_weights[zone - 1]
 
                     # Roll for development
                     if self.rng_ca.random() < prob:
@@ -212,13 +211,15 @@ class GrowthSimulator:
                             developed_count += 1
 
             grid = new_grid
-            area_ha = developed_count * (self.config.grid_size_m ** 2) / 10000
+            area_ha = developed_count * (self.config.grid_size_m**2) / 10000
 
-            growth_history.append({
-                "step": step + 1,
-                "developed_cells": int(developed_count),
-                "area_ha": float(area_ha),
-            })
+            growth_history.append(
+                {
+                    "step": step + 1,
+                    "developed_cells": int(developed_count),
+                    "area_ha": float(area_ha),
+                }
+            )
 
             # Check for convergence (no new development)
             if developed_count == 0 and step > 0:
@@ -240,7 +241,7 @@ class GrowthSimulator:
             steps_completed=len(growth_history),
             final_grid=grid,
             cell_states=cell_states,
-            developed_area_ha=float(developed_count * (self.config.grid_size_m ** 2) / 10000),
+            developed_area_ha=float(developed_count * (self.config.grid_size_m**2) / 10000),
             growth_history=growth_history,
             warnings=warnings,
         )
@@ -248,7 +249,7 @@ class GrowthSimulator:
     def simulate_agents(
         self,
         town_extent: Polygon,
-        existing_buildings: Optional[gpd.GeoDataFrame] = None,
+        existing_buildings: gpd.GeoDataFrame | None = None,
     ) -> SimulationResult:
         """
         Run agent-based growth simulation.
@@ -299,10 +300,9 @@ class GrowthSimulator:
                                 if dr == 0 and dc == 0:
                                     continue
                                 nr, nc = r + dr, c + dc
-                                if 0 <= nr < rows and 0 <= nc < cols:
-                                    if grid[nr, nc] != 0:
-                                        has_neighbor = True
-                                        break
+                                if 0 <= nr < rows and 0 <= nc < cols and grid[nr, nc] != 0:
+                                    has_neighbor = True
+                                    break
                             if has_neighbor:
                                 break
                         if has_neighbor:
@@ -312,10 +312,18 @@ class GrowthSimulator:
                     r, c = candidates[self.rng_agents.integers(len(candidates))]
                     # Developer chooses land use
                     weights = [
-                        self.agent_config.residential_weight if hasattr(self.agent_config, 'residential_weight') else 0.5,
-                        self.agent_config.commercial_weight if hasattr(self.agent_config, 'commercial_weight') else 0.3,
-                        self.agent_config.industrial_weight if hasattr(self.agent_config, 'industrial_weight') else 0.1,
-                        self.agent_config.civic_weight if hasattr(self.agent_config, 'civic_weight') else 0.1,
+                        self.agent_config.residential_weight
+                        if hasattr(self.agent_config, "residential_weight")
+                        else 0.5,
+                        self.agent_config.commercial_weight
+                        if hasattr(self.agent_config, "commercial_weight")
+                        else 0.3,
+                        self.agent_config.industrial_weight
+                        if hasattr(self.agent_config, "industrial_weight")
+                        else 0.1,
+                        self.agent_config.civic_weight
+                        if hasattr(self.agent_config, "civic_weight")
+                        else 0.1,
                     ]
                     total = sum(weights)
                     if total > 0:
@@ -329,12 +337,14 @@ class GrowthSimulator:
                                 break
                         grid[r, c] = chosen
 
-            area_ha = developed_count * (self.config.grid_size_m ** 2) / 10000
-            growth_history.append({
-                "step": step + 1,
-                "developed_cells": developed_count,
-                "area_ha": float(area_ha),
-            })
+            area_ha = developed_count * (self.config.grid_size_m**2) / 10000
+            growth_history.append(
+                {
+                    "step": step + 1,
+                    "developed_cells": developed_count,
+                    "area_ha": float(area_ha),
+                }
+            )
 
         state_map = {
             0: CellState.UNDEVELOPED,
@@ -350,7 +360,7 @@ class GrowthSimulator:
             steps_completed=len(growth_history),
             final_grid=grid,
             cell_states=cell_states,
-            developed_area_ha=float(developed_count * (self.config.grid_size_m ** 2) / 10000),
+            developed_area_ha=float(developed_count * (self.config.grid_size_m**2) / 10000),
             growth_history=growth_history,
             warnings=warnings,
         )
@@ -398,15 +408,19 @@ class GrowthSimulator:
                 y1 = y0 + cell_h
                 cell_poly = box(x0, y0, x1, y1)
 
-                records.append({
-                    "cell_id": f"cell_{r:04d}_{c:04d}",
-                    "row": r,
-                    "col": c,
-                    "land_use": state_map.get(state, CellState.UNDEVELOPED).value,
-                    "geometry": cell_poly,
-                })
+                records.append(
+                    {
+                        "cell_id": f"cell_{r:04d}_{c:04d}",
+                        "row": r,
+                        "col": c,
+                        "land_use": state_map.get(state, CellState.UNDEVELOPED).value,
+                        "geometry": cell_poly,
+                    }
+                )
 
         if not records:
-            return gpd.GeoDataFrame(columns=["cell_id", "row", "col", "land_use", "geometry"], crs=crs)
+            return gpd.GeoDataFrame(
+                columns=["cell_id", "row", "col", "land_use", "geometry"], crs=crs
+            )
 
         return gpd.GeoDataFrame(records, crs=crs)

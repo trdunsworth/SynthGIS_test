@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import ClassVar
 
 import numpy as np
 
@@ -25,6 +25,7 @@ class SeedState:
     - Module isolation (changes to one module don't affect others)
     - Deterministic substream derivation
     """
+
     master_seed: int
     substreams: dict[str, int] = field(default_factory=dict)
 
@@ -60,7 +61,9 @@ class SeedState:
     )
 
     @classmethod
-    def from_master(cls, master_seed: int | None = None, modules: tuple[str, ...] | None = None) -> "SeedState":
+    def from_master(
+        cls, master_seed: int | None = None, modules: tuple[str, ...] | None = None
+    ) -> SeedState:
         """
         Create SeedState from a master seed.
 
@@ -75,7 +78,7 @@ class SeedState:
             # Use system entropy for true randomness
             master_seed = int(np.random.default_rng().integers(2**32))
 
-        rng = np.random.default_rng(master_seed)
+        np.random.default_rng(master_seed)
         target_modules = modules or cls.MODULES
 
         # Derive substreams using hash of master_seed + module name
@@ -90,7 +93,7 @@ class SeedState:
         return cls(master_seed=master_seed, substreams=substreams)
 
     @classmethod
-    def from_json(cls, data: str) -> "SeedState":
+    def from_json(cls, data: str) -> SeedState:
         """Deserialize from JSON string."""
         d = json.loads(data)
         return cls(master_seed=d["master_seed"], substreams=d["substreams"])
@@ -116,10 +119,12 @@ class SeedState:
             KeyError: If module not in substreams
         """
         if module not in self.substreams:
-            raise KeyError(f"Module '{module}' not in seed state. Available: {list(self.substreams.keys())}")
+            raise KeyError(
+                f"Module '{module}' not in seed state. Available: {list(self.substreams.keys())}"
+            )
         return np.random.default_rng(self.substreams[module])
 
-    def fork(self, new_module: str) -> "SeedState":
+    def fork(self, new_module: str) -> SeedState:
         """
         Create a new SeedState with an additional module.
 
@@ -162,7 +167,7 @@ def parse_nguid(nguid: str) -> dict[str, str] | None:
     prefix = "urn:emergency:uid:gid:"
     if not nguid.startswith(prefix):
         return None
-    rest = nguid[len(prefix):]
+    rest = nguid[len(prefix) :]
     if ":" not in rest:
         return None
     domain, local = rest.split(":", 1)

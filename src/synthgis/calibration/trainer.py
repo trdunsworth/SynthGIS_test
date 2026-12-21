@@ -8,27 +8,25 @@ enabling inverse calibration (target morphology → optimal parameters).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional
 
 import numpy as np
 import pandas as pd
 import xgboost as xgb
+from sklearn.metrics import mean_squared_error, r2_score
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
-from sklearn.metrics import mean_squared_error, r2_score
-
-from .sampler import LatinHypercubeSampler, SamplePoint
 
 
 @dataclass(slots=True)
 class CalibrationResult:
     """Result of a calibration run."""
+
     success: bool
     best_parameters: dict[str, float]
     best_score: float
     n_samples: int
     model_metrics: dict[str, float]
-    inverse_model: Optional[object] = None
+    inverse_model: object | None = None
     warnings: list[str] = field(default_factory=list)
 
 
@@ -88,14 +86,10 @@ class CalibrationTrainer:
 
         # Train one model per metric
         model_metrics: dict[str, float] = {}
-        X_train, X_test = train_test_split(
-            X, test_size=0.2, random_state=self.seed
-        )
+        X_train, X_test = train_test_split(X, test_size=0.2, random_state=self.seed)
 
         for metric_name, y in y_dict.items():
-            y_train, y_test = train_test_split(
-                y, test_size=0.2, random_state=self.seed
-            )
+            y_train, y_test = train_test_split(y, test_size=0.2, random_state=self.seed)
 
             # Scale features
             scaler = StandardScaler()
@@ -124,7 +118,13 @@ class CalibrationTrainer:
             model_metrics[f"{metric_name}_r2"] = r2
 
             # Feature importance
-            importance = dict(zip(self.parameter_names, model.feature_importances_.tolist()))
+            importance = dict(
+                zip(
+                    self.parameter_names,
+                    model.feature_importances_.tolist(),
+                    strict=False,
+                )
+            )
             self.feature_importance[metric_name] = importance
 
         return CalibrationResult(
@@ -165,7 +165,7 @@ class CalibrationTrainer:
         self,
         target_metrics: dict[str, float],
         n_iterations: int = 100,
-        parameter_bounds: Optional[dict[str, tuple[float, float]]] = None,
+        parameter_bounds: dict[str, tuple[float, float]] | None = None,
     ) -> dict[str, float]:
         """
         Inverse calibration: find parameters that produce target morphology.
@@ -185,9 +185,7 @@ class CalibrationTrainer:
 
         if parameter_bounds is None:
             # Use reasonable defaults
-            parameter_bounds = {
-                name: (0.1, 10.0) for name in self.parameter_names
-            }
+            parameter_bounds = dict.fromkeys(self.parameter_names, (0.1, 10.0))
 
         best_params: dict[str, float] = {}
         best_score = float("inf")
@@ -262,10 +260,12 @@ class CalibrationTrainer:
                 X_s = scaler.transform(X)
                 pred = float(model.predict(X_s)[0])
 
-                rows.append({
-                    "parameter": param_name,
-                    "value": val,
-                    "predicted_metric": pred,
-                })
+                rows.append(
+                    {
+                        "parameter": param_name,
+                        "value": val,
+                        "predicted_metric": pred,
+                    }
+                )
 
         return pd.DataFrame(rows)

@@ -12,9 +12,18 @@ from typer.testing import CliRunner
 from synthgis.buildings.footprints import generate_building_footprints
 from synthgis.cli import app
 from synthgis.config import (
-    CRSConfig, ExtentConfig, FeatureConfig, MetadataConfig, MixedUseConfig,
-    PopulationConfig, RoadClass, StreetHierarchyConfig,
-    StreetHierarchyLevelConfig, TownSpec, ZoningConfig, ZoningTypeConfig,
+    CRSConfig,
+    ExtentConfig,
+    FeatureConfig,
+    MetadataConfig,
+    MixedUseConfig,
+    PopulationConfig,
+    RoadClass,
+    StreetHierarchyConfig,
+    StreetHierarchyLevelConfig,
+    TownSpec,
+    ZoningConfig,
+    ZoningTypeConfig,
     load_town_spec,
 )
 from synthgis.demographics import calibrate_population, estimate_population
@@ -25,32 +34,57 @@ runner = CliRunner()
 
 
 def _lvl(cls=RoadClass.LOCAL, spacing=200):
-    return StreetHierarchyLevelConfig(target_length_km=5, spacing_m=spacing,
-                                      road_class=cls, speed_mph=25)
+    return StreetHierarchyLevelConfig(
+        target_length_km=5, spacing_m=spacing, road_class=cls, speed_mph=25
+    )
 
 
 def make_spec(**overrides) -> TownSpec:
     spec = TownSpec(
-        metadata=MetadataConfig(name="T", state="TS", county="C",
-                                municipality="Tville", nguid_domain="test.local"),
+        metadata=MetadataConfig(
+            name="T", state="TS", county="C", municipality="Tville", nguid_domain="test.local"
+        ),
         crs=CRSConfig(projected="EPSG:3857"),
         extent=ExtentConfig(minx=0, maxx=1000, miny=0, maxy=1000),
         street_hierarchy=StreetHierarchyConfig(
-            arterial=_lvl(RoadClass.STATE_HIGHWAY, 500), collector=_lvl(spacing=300),
-            local=_lvl(), cul_de_sac=_lvl(spacing=100)),
+            arterial=_lvl(RoadClass.STATE_HIGHWAY, 500),
+            collector=_lvl(spacing=300),
+            local=_lvl(),
+            cul_de_sac=_lvl(spacing=100),
+        ),
         zoning=ZoningConfig(
-            residential=ZoningTypeConfig(proportion=0.7, min_parcel_sqm=100,
-                                         max_parcel_sqm=10000, setback_m=5,
-                                         building_coverage=0.4, floors=[1, 2]),
-            commercial=ZoningTypeConfig(proportion=0.2, min_parcel_sqm=1000,
-                                        max_parcel_sqm=10000, setback_m=10,
-                                        building_coverage=0.5, floors=[1, 3]),
-            industrial=ZoningTypeConfig(proportion=0.05, min_parcel_sqm=5000,
-                                        max_parcel_sqm=50000, setback_m=15,
-                                        building_coverage=0.6, floors=[1, 2]),
-            civic=ZoningTypeConfig(proportion=0.05, min_parcel_sqm=2000,
-                                   max_parcel_sqm=20000, setback_m=10,
-                                   building_coverage=0.4, floors=[1, 3]),
+            residential=ZoningTypeConfig(
+                proportion=0.7,
+                min_parcel_sqm=100,
+                max_parcel_sqm=10000,
+                setback_m=5,
+                building_coverage=0.4,
+                floors=[1, 2],
+            ),
+            commercial=ZoningTypeConfig(
+                proportion=0.2,
+                min_parcel_sqm=1000,
+                max_parcel_sqm=10000,
+                setback_m=10,
+                building_coverage=0.5,
+                floors=[1, 3],
+            ),
+            industrial=ZoningTypeConfig(
+                proportion=0.05,
+                min_parcel_sqm=5000,
+                max_parcel_sqm=50000,
+                setback_m=15,
+                building_coverage=0.6,
+                floors=[1, 2],
+            ),
+            civic=ZoningTypeConfig(
+                proportion=0.05,
+                min_parcel_sqm=2000,
+                max_parcel_sqm=20000,
+                setback_m=10,
+                building_coverage=0.4,
+                floors=[1, 3],
+            ),
         ),
         seed=42,
     )
@@ -60,11 +94,14 @@ def make_spec(**overrides) -> TownSpec:
 
 
 def _parcels(zone="residential", n=6):
-    polys = [Polygon([(i * 100, 0), (i * 100 + 100, 0), (i * 100 + 100, 100), (i * 100, 100)])
-             for i in range(n)]
+    polys = [
+        Polygon([(i * 100, 0), (i * 100 + 100, 0), (i * 100 + 100, 100), (i * 100, 100)])
+        for i in range(n)
+    ]
     return gpd.GeoDataFrame(
         [{"parcel_id": i, "zone_type": zone, "geometry": p} for i, p in enumerate(polys)],
-        crs="EPSG:3857")
+        crs="EPSG:3857",
+    )
 
 
 def _buildings(rows):
@@ -76,6 +113,7 @@ def _buildings(rows):
 
 
 # ─── Building-type weights ──────────────────────────────────────────────────
+
 
 def test_building_type_weights_apartment_only():
     spec = make_spec()
@@ -94,20 +132,27 @@ def test_building_type_weights_house_dominant():
 
 
 def test_building_type_weights_invalid():
-    with pytest.raises(Exception):
-        ZoningTypeConfig(proportion=0.5, min_parcel_sqm=100, max_parcel_sqm=1000,
-                         setback_m=5, building_coverage=0.4, floors=[1],
-                         building_type_weights={"house": -1})
+    with pytest.raises(ValueError):
+        ZoningTypeConfig(
+            proportion=0.5,
+            min_parcel_sqm=100,
+            max_parcel_sqm=1000,
+            setback_m=5,
+            building_coverage=0.4,
+            floors=[1],
+            building_type_weights={"house": -1},
+        )
 
 
 # ─── Mixed-use ──────────────────────────────────────────────────────────────
 
+
 def test_mixed_use_buildings():
     spec = make_spec()
-    spec.mixed_use = MixedUseConfig(enabled=True, share=1.0, commercial_floors=1,
-                                     residential_floors=[3])
-    out = generate_building_footprints(_parcels(zone="commercial"), spec,
-                                       SeedState.from_master(42))
+    spec.mixed_use = MixedUseConfig(
+        enabled=True, share=1.0, commercial_floors=1, residential_floors=[3]
+    )
+    out = generate_building_footprints(_parcels(zone="commercial"), spec, SeedState.from_master(42))
     mixed = out[out["building_type"] == "mixed_use"]
     assert len(mixed) > 0
     assert (mixed["mixed_use"] == True).all()  # noqa: E712
@@ -117,11 +162,19 @@ def test_mixed_use_buildings():
 
 
 def test_mixed_use_demographics_counts_residential_portion():
-    b = _buildings([
-        {"zone_type": "commercial", "building_type": "mixed_use", "mixed_use": True,
-         "floors": 4, "residential_floors": 3, "commercial_floors": 1,
-         "building_area": 200.0},
-    ])
+    b = _buildings(
+        [
+            {
+                "zone_type": "commercial",
+                "building_type": "mixed_use",
+                "mixed_use": True,
+                "floors": 4,
+                "residential_floors": 3,
+                "commercial_floors": 1,
+                "building_area": 200.0,
+            },
+        ]
+    )
     est = estimate_population(b, household_size=2.5, vacancy_rate=0.0)
     # residential: 3 floors x 4 = 12 units -> 30 people; residential GFA 200*3
     assert est.residential_units == 12
@@ -133,21 +186,34 @@ def test_mixed_use_demographics_counts_residential_portion():
 
 # ─── Features ───────────────────────────────────────────────────────────────
 
+
 def _blocks(n_side=5, cell=200):
     polys, ids = [], []
     for i in range(n_side):
         for j in range(n_side):
-            polys.append(Polygon([(i * cell, j * cell), ((i + 1) * cell, j * cell),
-                                  ((i + 1) * cell, (j + 1) * cell), (i * cell, (j + 1) * cell)]))
+            polys.append(
+                Polygon(
+                    [
+                        (i * cell, j * cell),
+                        ((i + 1) * cell, j * cell),
+                        ((i + 1) * cell, (j + 1) * cell),
+                        (i * cell, (j + 1) * cell),
+                    ]
+                )
+            )
             ids.append(i * n_side + j)
-    return gpd.GeoDataFrame({"block_id": ids, "zone_type": "residential"}, geometry=polys,
-                            crs="EPSG:3857")
+    return gpd.GeoDataFrame(
+        {"block_id": ids, "zone_type": "residential"}, geometry=polys, crs="EPSG:3857"
+    )
 
 
 def test_university_feature():
     spec = make_spec()
-    spec.features = [FeatureConfig(type="university", name="State U",
-                                   area_sqm=160_000, building_count=8, students=1000)]
+    spec.features = [
+        FeatureConfig(
+            type="university", name="State U", area_sqm=160_000, building_count=8, students=1000
+        )
+    ]
     result = generate_features(spec, SeedState.from_master(42), _blocks())
     assert len(result.sites) == 1
     assert result.sites.iloc[0]["feature_name"] == "State U"
@@ -204,51 +270,98 @@ def test_no_features_by_default():
 
 # ─── Population calibration ─────────────────────────────────────────────────
 
+
 def _houses(n=10):
-    return _buildings([{"zone_type": "residential", "building_type": "house",
-                         "floors": 1, "building_area": 100.0} for _ in range(n)])
+    return _buildings(
+        [
+            {
+                "zone_type": "residential",
+                "building_type": "house",
+                "floors": 1,
+                "building_area": 100.0,
+            }
+            for _ in range(n)
+        ]
+    )
 
 
 def test_calibrate_increases_population():
     b = _houses(10)  # 10 units -> 25 people at hh 2.5, no vacancy
-    out, info = calibrate_population(b, 50, tolerance=0.1, household_size=2.5,
-                                     vacancy_rate=0.0, max_residential_floors=2)
+    out, info = calibrate_population(
+        b, 50, tolerance=0.1, household_size=2.5, vacancy_rate=0.0, max_residential_floors=2
+    )
     assert info["target_met"] is True
-    assert estimate_population(out, household_size=2.5, vacancy_rate=0.0).population == pytest.approx(50, abs=5)
+    assert estimate_population(
+        out, household_size=2.5, vacancy_rate=0.0
+    ).population == pytest.approx(50, abs=5)
 
 
 def test_calibrate_decreases_population():
-    b = _buildings([{"zone_type": "residential", "building_type": "apartment",
-                      "floors": 2, "building_area": 200.0} for _ in range(10)])
+    b = _buildings(
+        [
+            {
+                "zone_type": "residential",
+                "building_type": "apartment",
+                "floors": 2,
+                "building_area": 200.0,
+            }
+            for _ in range(10)
+        ]
+    )
     # 80 units -> 200 people; target 50
-    out, info = calibrate_population(b, 50, tolerance=0.15, household_size=2.5,
-                                     vacancy_rate=0.0, max_residential_floors=2)
+    out, info = calibrate_population(
+        b, 50, tolerance=0.15, household_size=2.5, vacancy_rate=0.0, max_residential_floors=2
+    )
     assert info["target_met"] is True
     pop = estimate_population(out, household_size=2.5, vacancy_rate=0.0).population
     assert pop == pytest.approx(50, abs=8)
 
 
 def test_calibrate_protects_feature_buildings():
-    b = _buildings([
-        {"zone_type": "civic", "building_type": "university_dormitory", "floors": 4,
-         "building_area": 500.0, "feature_type": "university", "feature_name": "State U"},
-        *[{"zone_type": "residential", "building_type": "house", "floors": 1,
-           "building_area": 100.0} for _ in range(10)],
-    ])
-    out, info = calibrate_population(b, 30, tolerance=0.15, household_size=2.5,
-                                     vacancy_rate=0.0, max_residential_floors=2)
+    b = _buildings(
+        [
+            {
+                "zone_type": "civic",
+                "building_type": "university_dormitory",
+                "floors": 4,
+                "building_area": 500.0,
+                "feature_type": "university",
+                "feature_name": "State U",
+            },
+            *[
+                {
+                    "zone_type": "residential",
+                    "building_type": "house",
+                    "floors": 1,
+                    "building_area": 100.0,
+                }
+                for _ in range(10)
+            ],
+        ]
+    )
+    out, info = calibrate_population(
+        b, 30, tolerance=0.15, household_size=2.5, vacancy_rate=0.0, max_residential_floors=2
+    )
     dorms = out[out["building_type"] == "university_dormitory"]
     assert len(dorms) == 1 and int(dorms.iloc[0]["floors"]) == 4
 
 
 # ─── Config round-trip + CLI integration ────────────────────────────────────
 
+
 def test_new_config_blocks_roundtrip(tmp_path: Path):
     spec = make_spec()
-    spec.zoning.residential.building_type_weights = {"house": 6, "apartment": 2, "duplex": 1, "townhouse": 1}
+    spec.zoning.residential.building_type_weights = {
+        "house": 6,
+        "apartment": 2,
+        "duplex": 1,
+        "townhouse": 1,
+    }
     spec.mixed_use = MixedUseConfig(enabled=True, share=0.4)
-    spec.features = [FeatureConfig(type="university", name="State U", students=5000),
-                     FeatureConfig(type="industrial_park")]
+    spec.features = [
+        FeatureConfig(type="university", name="State U", students=5000),
+        FeatureConfig(type="industrial_park"),
+    ]
     spec.population = PopulationConfig(target=10000, tolerance=0.2)
     path = tmp_path / "spec.yaml"
     spec.to_yaml(path)
@@ -267,12 +380,23 @@ def test_generate_with_features_and_population_target(tmp_path: Path):
     spec_path = tmp_path / "spec.yaml"
     spec.to_yaml(spec_path)
     out = tmp_path / "town.gpkg"
-    result = runner.invoke(app, ["generate", "-c", str(spec_path), "-o", str(out),
-                                  "--no-validate", "--population-target", "800"])
+    result = runner.invoke(
+        app,
+        [
+            "generate",
+            "-c",
+            str(spec_path),
+            "-o",
+            str(out),
+            "--no-validate",
+            "--population-target",
+            "800",
+        ],
+    )
     assert result.exit_code == 0, result.output
     b = gpd.read_file(out, layer="BuildingFootprint")
     assert "industrial_park" in set(b["feature_type"].dropna())
     meta = gpd.read_file(out, layer="metadata")
-    md = dict(zip(meta["key"], meta["value"]))
+    md = dict(zip(meta["key"], meta["value"], strict=False))
     assert md.get("population_target") == "800"
     assert "population_estimate" in md

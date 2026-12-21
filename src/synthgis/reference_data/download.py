@@ -28,14 +28,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import shutil
 import sys
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
 
 # ---------------------------------------------------------------------------
 # Repository layout
@@ -46,20 +44,14 @@ REFERENCE_DATA_DIR = REPO_ROOT / "src" / "synthgis" / "reference_data"
 
 # Kansas NG911 statewide ArcGIS MapServer (Address Points = layer 0,
 # Road Centerline = layer 1). Supports geoJSON output clipped by envelope.
-NG911_MAPSERVER = (
-    "https://services.kansasgis.org/arcgis4/rest/services/NG911/NG911/MapServer"
-)
+NG911_MAPSERVER = "https://services.kansasgis.org/arcgis4/rest/services/NG911/NG911/MapServer"
 
 # US Census TIGER/Line base (current year). Files are county-based ZIPs.
 TIGER_BASE = "https://www2.census.gov/geo/tiger/"
 
 # Geofabrik OpenStreetMap Kansas extract (shared across cities).
-GEOFABRIK_KANSAS_PBF = (
-    "https://download.geofabrik.de/north-america/us/kansas-latest.osm.pbf"
-)
-GEOFABRIK_KANSAS_GPKG = (
-    "https://download.geofabrik.de/north-america/us/kansas-latest-free.gpkg.zip"
-)
+GEOFABRIK_KANSAS_PBF = "https://download.geofabrik.de/north-america/us/kansas-latest.osm.pbf"
+GEOFABRIK_KANSAS_GPKG = "https://download.geofabrik.de/north-america/us/kansas-latest-free.gpkg.zip"
 
 USER_AGENT = "synthgis-reference-data-downloader/0.1"
 
@@ -113,7 +105,9 @@ CITIES: dict[str, City] = {
                 + "&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&f=geojson",
                 "filename": "ng911_address_points.geojson",
                 "layer": "Address Points (layer 0)",
-                "license": "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)",
+                "license": (
+                    "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)"
+                ),
                 "notes": "Statewide service; clipped to Coffeyville bounding box.",
             },
             {
@@ -124,7 +118,9 @@ CITIES: dict[str, City] = {
                 + "&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&f=geojson",
                 "filename": "ng911_road_centerlines.geojson",
                 "layer": "Road Centerline (layer 1)",
-                "license": "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)",
+                "license": (
+                    "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)"
+                ),
                 "notes": "Statewide service; clipped to Coffeyville bounding box.",
             },
             {
@@ -142,8 +138,10 @@ CITIES: dict[str, City] = {
                 "url_template": GEOFABRIK_KANSAS_PBF,
                 "filename": "kansas-latest.osm.pbf",
                 "layer": "Statewide OSM (roads, buildings, boundaries)",
-                "license": "Open Database License (ODbL) 1.0 — attribution + share-alike",
-                "notes": "Shared across cities; downloaded once. Clip to Coffeyville bbox afterward.",
+                "license": ("Open Database License (ODbL) 1.0 — attribution + share-alike"),
+                "notes": (
+                    "Shared across cities; downloaded once. Clip to Coffeyville bbox afterward."
+                ),
             },
         ],
     ),
@@ -162,7 +160,9 @@ CITIES: dict[str, City] = {
                 + "&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&f=geojson",
                 "filename": "ng911_address_points.geojson",
                 "layer": "Address Points (layer 0)",
-                "license": "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)",
+                "license": (
+                    "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)"
+                ),
                 "notes": "Statewide service; clipped to Lawrence bounding box.",
             },
             {
@@ -173,7 +173,9 @@ CITIES: dict[str, City] = {
                 + "&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&f=geojson",
                 "filename": "ng911_road_centerlines.geojson",
                 "layer": "Road Centerline (layer 1)",
-                "license": "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)",
+                "license": (
+                    "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)"
+                ),
                 "notes": "Statewide service; clipped to Lawrence bounding box.",
             },
             {
@@ -191,7 +193,7 @@ CITIES: dict[str, City] = {
                 "url_template": GEOFABRIK_KANSAS_PBF,
                 "filename": "kansas-latest.osm.pbf",
                 "layer": "Statewide OSM (roads, buildings, boundaries)",
-                "license": "Open Database License (ODbL) 1.0 — attribution + share-alike",
+                "license": ("Open Database License (ODbL) 1.0 — attribution + share-alike"),
                 "notes": "Shared across cities; downloaded once. Clip to Lawrence bbox afterward.",
             },
         ],
@@ -209,9 +211,18 @@ CITIES: dict[str, City] = {
                 "name": "City of Alexandria Open Data Portal",
                 "url_template": "https://alexandria.opendatasoft.com/",
                 "filename": "MANUAL_DOWNLOAD_REQUIRED",
-                "layer": "Transport_Streets, Address_Points, RealEstate_Parcels, Hydrants, Traffic_Signals, Driveways, Contours, Police_Beats, Police_Reporting_Districts, School_Boundary, City_Boundary",
+                "layer": (
+                    "Transport_Streets, Address_Points, RealEstate_Parcels, "
+                    "Hydrants, Traffic_Signals, Driveways, Contours, "
+                    "Police_Beats, Police_Reporting_Districts, School_Boundary, "
+                    "City_Boundary"
+                ),
                 "license": "Public Domain (CC0)",
-                "notes": "All 11 layers manually downloaded from https://alexandria.opendatasoft.com/; stored as GeoJSON in reference_data/alexandria/. Licensed CC0 (Public Domain).",
+                "notes": (
+                    "All 11 layers manually downloaded from "
+                    "https://alexandria.opendatasoft.com/; stored as GeoJSON in "
+                    "reference_data/alexandria/. Licensed CC0 (Public Domain)."
+                ),
             },
         ],
     ),
@@ -230,7 +241,12 @@ CITIES: dict[str, City] = {
                 "filename": "MANUAL_DOWNLOAD_REQUIRED",
                 "layer": "RoadCenterline, SiteAddressPoint",
                 "license": "Public Domain (VA Government)",
-                "notes": "RoadCenterline (2,853 segments) and SiteAddressPoint (7,439 points) manually downloaded from Essex County GIS / Virginia Open Data Portal. CRS: EPSG:2284 (NAD83 Virginia South ftUS).",
+                "notes": (
+                    "RoadCenterline (2,853 segments) and SiteAddressPoint "
+                    "(7,439 points) manually downloaded from Essex County GIS / "
+                    "Virginia Open Data Portal. CRS: EPSG:2284 (NAD83 Virginia "
+                    "South ftUS)."
+                ),
             },
         ],
     ),
@@ -250,105 +266,11 @@ CITIES: dict[str, City] = {
                 "filename": "MANUAL_DOWNLOAD_REQUIRED",
                 "layer": "RoadCenterline_NG911_GCS, AddressPoints_NG911_ALL_GCS",
                 "license": "Public Domain (State of Kansas)",
-                "notes": "Full statewide NG911 dataset: 392,663 road segments, 1,035,861 address points. Manually downloaded from Kansas NG911 GIS Data Portal. CRS: EPSG:3857 (Web Mercator).",
-            },
-        ],
-    ),
-    "coffeyville": City(
-        key="coffeyville",
-        name="Coffeyville, Kansas",
-        county="Montgomery County, KS",
-        fips="20125",
-        bbox=(-95.65, 37.00, -95.58, 37.08),
-        sources=[
-            {
-                "id": "ng911-address-points",
-                "name": "Kansas NG911 Address Points",
-                "url_template": NG911_MAPSERVER
-                + "/0/query?where=1=1&geometry={minx},{miny},{maxx},{maxy}"
-                + "&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&f=geojson",
-                "filename": "ng911_address_points.geojson",
-                "layer": "Address Points (layer 0)",
-                "license": "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)",
-                "notes": "Statewide service; clipped to Coffeyville bounding box.",
-            },
-            {
-                "id": "ng911-road-centerlines",
-                "name": "Kansas NG911 Road Centerlines",
-                "url_template": NG911_MAPSERVER
-                + "/1/query?where=1=1&geometry={minx},{miny},{maxx},{maxy}"
-                + "&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&f=geojson",
-                "filename": "ng911_road_centerlines.geojson",
-                "layer": "Road Centerline (layer 1)",
-                "license": "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)",
-                "notes": "Statewide service; clipped to Coffeyville bounding box.",
-            },
-            {
-                "id": "tiger-roads",
-                "name": "US Census TIGER/Line All Roads (Montgomery County, KS)",
-                "url_template": TIGER_BASE + "TIGER{year}/EDGES/tl_{year}_20125_edges.zip",
-                "filename": "tl_edges_montgomery_ks.zip",
-                "layer": "All Lines / roads (county-based)",
-                "license": "Public domain (US Government)",
-                "notes": "Includes address ranges, not individual address points.",
-            },
-            {
-                "id": "osm-kansas",
-                "name": "OpenStreetMap Kansas extract (Geofabrik)",
-                "url_template": GEOFABRIK_KANSAS_PBF,
-                "filename": "kansas-latest.osm.pbf",
-                "layer": "Statewide OSM (roads, buildings, boundaries)",
-                "license": "Open Database License (ODbL) 1.0 — attribution + share-alike",
-                "notes": "Shared across cities; downloaded once. Clip to Coffeyville bbox afterward.",
-            },
-        ],
-    ),
-    "lawrence": City(
-        key="lawrence",
-        name="Lawrence, Kansas (+ Douglas County)",
-        county="Douglas County, KS",
-        fips="20045",
-        bbox=(-95.30, 38.90, -95.15, 39.05),
-        sources=[
-            {
-                "id": "ng911-address-points",
-                "name": "Kansas NG911 Address Points",
-                "url_template": NG911_MAPSERVER
-                + "/0/query?where=1=1&geometry={minx},{miny},{maxx},{maxy}"
-                + "&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&f=geojson",
-                "filename": "ng911_address_points.geojson",
-                "layer": "Address Points (layer 0)",
-                "license": "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)",
-                "notes": "Statewide service; clipped to Lawrence bounding box.",
-            },
-            {
-                "id": "ng911-road-centerlines",
-                "name": "Kansas NG911 Road Centerlines",
-                "url_template": NG911_MAPSERVER
-                + "/1/query?where=1=1&geometry={minx},{miny},{maxx},{maxy}"
-                + "&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&f=geojson",
-                "filename": "ng911_road_centerlines.geojson",
-                "layer": "Road Centerline (layer 1)",
-                "license": "Kansas PSAPs / NG911 Coordinating Council / DASC (verify redistribution terms)",
-                "notes": "Statewide service; clipped to Lawrence bounding box.",
-            },
-            {
-                "id": "tiger-roads",
-                "name": "US Census TIGER/Line All Roads (Douglas County, KS)",
-                "url_template": TIGER_BASE + "TIGER{year}/EDGES/tl_{year}_20045_edges.zip",
-                "filename": "tl_edges_douglas_ks.zip",
-                "layer": "All Lines / roads (county-based)",
-                "license": "Public domain (US Government)",
-                "notes": "Includes address ranges, not individual address points.",
-            },
-            {
-                "id": "osm-kansas",
-                "name": "OpenStreetMap Kansas extract (Geofabrik)",
-                "url_template": GEOFABRIK_KANSAS_PBF,
-                "filename": "kansas-latest.osm.pbf",
-                "layer": "Statewide OSM (roads, buildings, boundaries)",
-                "license": "Open Database License (ODbL) 1.0 — attribution + share-alike",
-                "notes": "Shared across cities; downloaded once. Clip to Lawrence bbox afterward.",
+                "notes": (
+                    "Full statewide NG911 dataset: 392,663 road segments, "
+                    "1,035,861 address points. Manually downloaded from Kansas "
+                    "NG911 GIS Data Portal. CRS: EPSG:3857 (Web Mercator)."
+                ),
             },
         ],
     ),
@@ -366,7 +288,7 @@ def now_iso() -> str:
     Returns:
         A formatted timestamp like ``2026-12-20 14:30:00 UTC``.
     """
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    return datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
 def sha256(path: Path) -> str:
@@ -487,7 +409,7 @@ def write_sources_md(city: City, fetched: list[dict]) -> None:
 
 def fetch_city(city: City, skip_osm: bool = False) -> list[dict]:
     """Download all sources for a city. Returns provenance records.
-    
+
     For manual_only cities, skips download but still writes SOURCES.md
     based on existing files in the directory.
     """
@@ -497,7 +419,6 @@ def fetch_city(city: City, skip_osm: bool = False) -> list[dict]:
 
     # Handle manual-only cities (data already downloaded manually)
     if city.manual_only:
-        print(f"  [manual] {city.name} — data already downloaded manually")
         fetched = []
         # Scan existing files in the city directory
         for ext in (".gpkg", ".geojson", ".shp", ".zip", ".pbf"):
@@ -505,18 +426,22 @@ def fetch_city(city: City, skip_osm: bool = False) -> list[dict]:
                 if file_path.is_file():
                     # For manual cities, use the first source as the base
                     # and override layer/filename per file
-                    base_src = city.sources[0] if city.sources else {
-                        "name": "Unknown source",
-                        "layer": "Unknown",
-                        "license": "Unknown",
-                        "notes": "Manual download",
-                        "url_template": "",
-                    }
-                    
+                    base_src = (
+                        city.sources[0]
+                        if city.sources
+                        else {
+                            "name": "Unknown source",
+                            "layer": "Unknown",
+                            "license": "Unknown",
+                            "notes": "Manual download",
+                            "url_template": "",
+                        }
+                    )
+
                     # Try to determine layer from filename
                     layer = base_src.get("layer", "Unknown")
-                    fname_lower = file_path.name.lower()
-                    
+                    file_path.name.lower()
+
                     # Map common file patterns to layers
                     layer_map = {
                         "transport_streets": "Transport_Streets",
@@ -537,29 +462,28 @@ def fetch_city(city: City, skip_osm: bool = False) -> list[dict]:
                         # Kansas NG911 patterns
                         "roadcenterline_ng911_gcs": "RoadCenterline_NG911_GCS",
                         "addresspoints_ng911_all_gcs": "AddressPoints_NG911_ALL_GCS",
-                        # Essex VA patterns
-                        "roadcenterlines": "RoadCenterline",
                         "addresses": "SiteAddressPoint",
                     }
-                    
+
                     for key, layer_name in layer_map.items():
                         if key in file_path.name.lower():
                             layer = layer_name
                             break
-                    
-                    fetched.append({
-                        "name": base_src["name"],
-                        "filename": file_path.name,
-                        "layer": layer,
-                        "license": base_src["license"],
-                        "notes": f"Part of {base_src['name']} manual download",
-                        "url": base_src["url_template"],
-                        "sha256": sha256(file_path),
-                        "size": file_path.stat().st_size,
-                    })
-        
+
+                    fetched.append(
+                        {
+                            "name": base_src["name"],
+                            "filename": file_path.name,
+                            "layer": layer,
+                            "license": base_src["license"],
+                            "notes": f"Part of {base_src['name']} manual download",
+                            "url": base_src["url_template"],
+                            "sha256": sha256(file_path),
+                            "size": file_path.stat().st_size,
+                        }
+                    )
+
         write_sources_md(city, fetched)
-        print(f"  wrote {city.dir / 'SOURCES.md'} (from existing files)")
         return fetched
 
     minx, miny, maxx, maxy = city.bbox
@@ -567,7 +491,6 @@ def fetch_city(city: City, skip_osm: bool = False) -> list[dict]:
 
     for src in city.sources:
         if src["id"] == "osm-kansas" and skip_osm:
-            print(f"  [skip] {src['name']} (--skip-osm)")
             continue
 
         filename = src["filename"]
@@ -578,11 +501,9 @@ def fetch_city(city: City, skip_osm: bool = False) -> list[dict]:
             # symlink/copy into each city's raw folder.
             cache = REFERENCE_DATA_DIR / "_cache" / filename
             if not cache.exists():
-                print(f"  [download] {src['name']} -> {cache}")
                 download(src["url_template"], cache)
-                print(f"      sha256={sha256(cache)} size={cache.stat().st_size:,} bytes")
             else:
-                print(f"  [cache hit] {src['name']} ({cache.stat().st_size:,} bytes)")
+                pass
             if not dest.exists():
                 shutil.copy2(cache, dest)
             fetched.append(
@@ -602,24 +523,21 @@ def fetch_city(city: City, skip_osm: bool = False) -> list[dict]:
         # ArcGIS REST / Census ZIP: build URL from template.
         # TIGER/Line releases lag the current year; try recent years until one
         # resolves (2026 may not exist yet).
-        print(f"  [download] {src['name']}")
         tried = []
-        for year in (datetime.now(timezone.utc).year,
-                     datetime.now(timezone.utc).year - 1,
-                     datetime.now(timezone.utc).year - 2,
-                     2024):
-            url = src["url_template"].format(
-                minx=minx, miny=miny, maxx=maxx, maxy=maxy, year=year
-            )
+        for year in (
+            datetime.now(UTC).year,
+            datetime.now(UTC).year - 1,
+            datetime.now(UTC).year - 2,
+            2024,
+        ):
+            url = src["url_template"].format(minx=minx, miny=miny, maxx=maxx, maxy=maxy, year=year)
             tried.append(url)
             dest_tmp = raw_dir / (filename + f".{year}.tmp")
             try:
-                status = download(url, dest_tmp)
-            except urllib.error.HTTPError as exc:
-                print(f"    !! HTTP {exc.code} for {url}")
+                download(url, dest_tmp)
+            except urllib.error.HTTPError:
                 dest_tmp.unlink(missing_ok=True)
                 continue
-            print(f"    HTTP {status} -> {dest_tmp} ({dest_tmp.stat().st_size:,} bytes)")
             dest_tmp.replace(dest)
             fetched.append(
                 {
@@ -635,11 +553,9 @@ def fetch_city(city: City, skip_osm: bool = False) -> list[dict]:
             )
             break
         else:
-            print(f"    !! all download attempts failed for {src['name']}: {tried}")
             continue
 
     write_sources_md(city, fetched)
-    print(f"  wrote {city.dir / 'SOURCES.md'}")
     return fetched
 
 
@@ -648,7 +564,7 @@ def fetch_city(city: City, skip_osm: bool = False) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     """CLI entry point for downloading reference data.
 
     Downloads open access reference data for SynthGIS realism checkers
@@ -661,8 +577,6 @@ def main(argv: Optional[list[str]] = None) -> int:
         Exit code (0 on success).
     """
     parser = argparse.ArgumentParser(
-        description="Download open access reference data for SynthGIS realism checkers."
-    )
         description="Download open access reference data for SynthGIS realism checkers."
     )
     parser.add_argument(
@@ -683,15 +597,12 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     REFERENCE_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-    for key in cities:
-        city = CITIES[key]
-        print(f"\n== {city.name} ({city.county}) ==")
+    for _key in cities:
+        city = CITIES[_key]
         fetch_city(city, skip_osm=args.skip_osm)
 
-    print("\nDone. Raw data lives under:")
-    for key in cities:
-        print(f"  {REFERENCE_DATA_DIR / key / 'raw'}")
-    print("\nRemember: do not commit large binary files to git (see .gitignore).")
+    for _key in cities:
+        pass
 
     return 0
 
